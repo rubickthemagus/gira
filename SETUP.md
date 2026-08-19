@@ -38,8 +38,11 @@ Standard library only. If both commands print a version, the requirements are
 met. There is nothing to `pip install`; if you find yourself reaching for a
 package manager, you are on the wrong track.
 
-macOS and Linux are the supported hosts. Windows will probably run the server
-but the background-service section below does not apply.
+macOS, Linux and Windows are all supported. The service section below has
+instructions for each. **The Windows paths have not been exercised on a Windows
+machine by the author** -- they are written against documented Win32 behaviour and
+reviewed, but not run. If something is wrong there, an issue with the traceback is
+genuinely useful. WSL2 behaves exactly like Linux and is the safe choice today.
 
 **Check:** both commands succeeded and Python is 3.9+.
 
@@ -218,6 +221,65 @@ people would rather start it by hand.
 Replace `<REPO>` with the absolute path to the clone (`pwd` inside it), and
 `<PYTHON>` with the output of `command -v python3`. Absolute paths matter here:
 neither launchd nor systemd inherits an interactive shell's `PATH`.
+
+### Windows (Task Scheduler)
+
+There is no `launchd` or `systemd`. Use PowerShell rather than `schtasks.exe`:
+`schtasks` cannot set a working directory (the task would run in
+`C:\Windows\System32`, where the default relative paths in `worker.json` resolve
+to the wrong place), cannot enable restart-on-failure, and leaves the default
+72-hour execution limit in place, which would stop a long-running board every
+three days. All three are settings, not commands, so they need the richer API.
+
+```powershell
+$repo = "C:\Path\To\gira"
+$py   = (Get-Command pythonw).Source
+
+$action  = New-ScheduledTaskAction -Execute $py `
+             -Argument "board.py --data $repo-data" -WorkingDirectory $repo
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$set     = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
+             -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries
+Register-ScheduledTask -TaskName Gira -Action $action -Trigger $trigger -Settings $set
+Start-ScheduledTask -TaskName Gira
+```
+
+`ExecutionTimeLimit` of zero means "no limit", which is what a service wants.
+Repeat with `worker.py` for a second task if you want automation.
+
+`pythonw.exe` keeps a console window from lingering. Note that Python is invoked
+as `py -3` on Windows, not `python3` -- the python.org installer never creates a
+`python3.exe`, and Windows ships an alias of that name that opens the Microsoft
+Store instead of running anything. Commands elsewhere in this file that say
+`python3` should be read as `py -3` on Windows, and `head -40` has no Windows
+equivalent -- drop it, or use `Select-Object -First 40`.
+
+**Stopping it.** `Stop-ScheduledTask` calls TerminateProcess; Windows has no way
+to deliver SIGTERM between processes, so the worker's graceful shutdown does not
+run and any claims it holds stay held until they lapse on their own (a few
+minutes). The running AI CLI *is* killed -- see below.
+
+**What differs on Windows.** When a stage times out or a claim is lost, the worker
+has to kill the AI CLI *and everything it started* -- shells, compilers, test
+runners -- or they keep writing to your project directory while the board hands
+the ticket to somebody else. On POSIX that is one signal to a process group.
+
+Windows has no process groups in that sense, and the obvious substitute is a trap:
+`taskkill /T` walks the parent/child chain, but Windows records a parent's pid once
+at creation and never reparents an orphan, so the moment an intermediate process
+exits -- `cli -> cmd.exe /c npm test -> node.exe`, the *normal* shape of a run --
+everything below it becomes unreachable and `taskkill` reports success having
+killed nothing. So the worker uses a **Job Object** instead: descendants are
+members whether or not their parent is still alive, and one call terminates all of
+them. `taskkill` remains only as a fallback if the job cannot be created, and says
+so loudly in the log when it is used.
+
+One consequence is stricter than POSIX and worth knowing: the job is set to
+kill-on-close, so if the worker itself dies, Windows tears down the whole tree
+immediately rather than leaving an orphan for the next startup to clean up.
+
+WSL2 is also a perfectly good option: everything runs there exactly as it does on
+Linux, and it is the better choice if your projects already live inside WSL.
 
 ### macOS (launchd)
 

@@ -273,7 +273,25 @@ def head_seq(board: Board, project: str) -> int:
     return max_seq(obj, 0)
 
 
+def _utf8_console():
+    """Ticket titles and comments are arbitrary text and may be non-ASCII.
+
+    Python only defaults stdout to UTF-8 on Windows when it is a real console. Piped
+    or redirected -- which is how anyone runs a watcher alongside a session -- it
+    falls back to the ANSI code page and the first non-ASCII title crashes the feed
+    with UnicodeEncodeError.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
 def main(argv=None) -> int:
+    _utf8_console()
     parser = argparse.ArgumentParser(
         description="Print board events for one project, for an interactive session")
     parser.add_argument("--project", required=True, help="project key to watch")

@@ -1563,6 +1563,33 @@ def read_image(name):
 # HTTP
 # --------------------------------------------------------------------------
 
+def _utf8_console():
+    """Keep non-ASCII ticket text printable when output is redirected.
+
+    Python only defaults stdout to UTF-8 on Windows when it is a real console; the
+    moment output goes to a file or a pipe -- a scheduled task, a log capture -- it
+    falls back to the ANSI code page and any non-ASCII title raises UnicodeEncodeError.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+class Server(ThreadingHTTPServer):
+    # SO_REUSEADDR does not mean the same thing on both platforms. On POSIX it lets
+    # a restart rebind a port still in TIME_WAIT, which is what we want. On Windows
+    # it permits binding a port another socket is actively LISTENING on: a second
+    # board would start silently, share the database, and keep its own in-memory
+    # event head -- so long-poll wake-ups published by one process would be invisible
+    # to clients parked on the other, at random, depending on which socket won the
+    # connection. Fail loudly there instead.
+    allow_reuse_address = os.name != "nt"
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TicketBoard/1.0"
     sys_version = ""
@@ -1571,8 +1598,21 @@ class Handler(BaseHTTPRequestHandler):
     # -- plumbing ---------------------------------------------------------
 
     def log_message(self, fmt, *args):
-        if not STATE.get("quiet"):
-            sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+        if STATE.get("quiet"):
+            return
+        # send_response() calls this before writing a single response byte, so an
+        # exception here kills every request. Under pythonw.exe -- which is how the
+        # Windows setup runs the board so no console window lingers -- a GUI process
+        # has no console and sys.stderr is None: writing to it would raise
+        # AttributeError on every request and the board would look unreachable
+        # while appearing to run fine.
+        stream = sys.stderr
+        if stream is None:
+            return
+        try:
+            stream.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+        except (OSError, ValueError, UnicodeError):
+            pass
 
     def _send(self, status, ctype, body, extra_headers=None):
         if isinstance(body, str):
@@ -1975,7 +2015,8 @@ def main(argv=None):
     # stale head would make the first poll replay the whole seeded history.
     ev_init()
 
-    httpd = ThreadingHTTPServer((args.host, args.port), Handler)
+    _utf8_console()
+    httpd = Server((args.host, args.port), Handler)
     httpd.daemon_threads = True
 
     def shutdown(_signum, _frame):

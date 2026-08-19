@@ -52,6 +52,7 @@ import logging
 import os
 import random
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -417,12 +418,17 @@ class State:
 # Process helpers
 # --------------------------------------------------------------------------
 
+IS_WINDOWS = os.name == "nt"
+
+
 def process_command(pid: int) -> str:
     """The command line of a running pid, or "" if it is not running.
 
     Used before signalling a process group recorded by an earlier run: pids are
     recycled, and killing a recycled pid would take out an unrelated program.
     """
+    if IS_WINDOWS:
+        return _process_command_windows(pid)
     try:
         proc = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -434,6 +440,314 @@ def process_command(pid: int) -> str:
     return proc.stdout.decode("utf-8", "replace").strip()
 
 
+def _process_command_windows(pid):
+    """Command line of a pid on Windows, or "" if it is not running.
+
+    PowerShell first because it returns the full command line, which is what makes
+    the recycled-pid check meaningful. wmic would do the same but has been removed
+    from recent Windows builds. tasklist is the fallback and only yields the image
+    name -- a weaker check, but "claude.exe" still distinguishes our CLI from an
+    unrelated program that inherited the pid.
+    """
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "(Get-CimInstance Win32_Process -Filter 'ProcessId=%d').CommandLine" % pid],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15,
+            **quiet_child())
+        if proc.returncode == 0:
+            out = proc.stdout.decode("utf-8", "replace").strip()
+            if out:
+                return out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc = subprocess.run(["tasklist", "/FI", "PID eq %d" % pid, "/NH"],
+                              **quiet_child(),
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    out = proc.stdout.decode("utf-8", "replace")
+    if str(pid) not in out:
+        return ""
+    return out.strip().split()[0] if out.strip() else ""
+
+
+def child_spawn_kwargs():
+    """Extra Popen arguments so the child can later be killed with its whole tree.
+
+    The requirement is identical on both platforms and it is not optional: an AI CLI
+    starts shells, compilers and test runners, and killing only the process we
+    launched leaves those alive with a half-edited working tree. The mechanism
+    differs completely.
+
+    POSIX puts the child in a new session, giving it a process group that a single
+    signal reaches no matter how the tree is shaped.
+
+    Windows has nothing equivalent at spawn time; the grouping is applied straight
+    after, by putting the child in a Job Object (see attach_job). CREATE_NEW_PROCESS_GROUP
+    is set only so console control events do not travel back to the worker.
+    """
+    if IS_WINDOWS:
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def quiet_child():
+    """Keep helper subprocesses from flashing console windows.
+
+    The Windows setup runs the worker under pythonw.exe, which has no console -- so
+    Windows allocates and shows a *new* console window for every console-mode child.
+    Without this, one kill can pop a window per liveness poll, stealing focus each
+    time. It reads as malware. No effect on POSIX.
+    """
+    if IS_WINDOWS:
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
+def resolve_argv(argv, prompt_mode):
+    """Make argv[0] something the OS can actually start.
+
+    On POSIX, execvp searches PATH and this is a no-op. Windows is different in a way
+    that breaks the normal install: CreateProcess appends only `.exe` to an
+    extension-less name and never consults PATHEXT (that is a shell feature, not a
+    kernel one). Every mainstream AI CLI installs from npm as a `claude.cmd` shim with
+    no .exe beside it, so a perfectly ordinary "command": "claude" fails with
+    WinError 2 and the worker just reports the stage broken, three times, per ticket.
+
+    shutil.which does consult PATHEXT, so it finds the shim. A .cmd/.bat cannot be
+    executed directly either -- it needs cmd.exe -- and cmd.exe re-parses the whole
+    command line, so a ticket body containing " & | > or %% would be interpreted
+    rather than passed through. Rather than quote around that, refuse: with the
+    prompt on stdin there is nothing dangerous left on the command line.
+    """
+    if not IS_WINDOWS or not argv:
+        return argv
+    found = shutil.which(argv[0])
+    if not found:
+        return argv          # let Popen raise; the error names the command
+    if os.path.splitext(found)[1].lower() in (".cmd", ".bat"):
+        if prompt_mode != "stdin":
+            raise ValueError(
+                "%s is a .cmd shim, which Windows can only run through cmd.exe; "
+                "cmd.exe re-parses the command line, so a ticket containing \" & "
+                "| > or %% would be corrupted or partly executed. Set "
+                "\"prompt_mode\": \"stdin\" in worker.json and the prompt never "
+                "touches the command line." % found)
+        return ["cmd.exe", "/d", "/s", "/c", found] + list(argv[1:])
+    return [found] + list(argv[1:])
+
+
+# --- Windows Job Objects -------------------------------------------------------
+#
+# The obvious Windows approach -- `taskkill /T` -- does not actually deliver the
+# guarantee above, and the way it fails is silent.
+#
+# taskkill builds its tree from each process's recorded ParentProcessId. Windows
+# stamps that field once, at creation, and never reparents an orphan. So as soon as
+# an intermediate process exits, everything below it is unreachable from the root
+# pid and taskkill walks straight past it, reporting success. The commonest shape of
+# an AI CLI run is exactly that case: cli -> cmd.exe /c npm test -> node.exe. The
+# moment cmd.exe returns, node is invisible to the walk and keeps writing to the
+# project directory while the worker frees the ticket for a replacement run.
+#
+# A Job Object has no such assumption: descendants are members whether or not their
+# parent is still alive, and TerminateJobObject kills all of them at once.
+# JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE additionally means that if the worker dies, the
+# job handle closes and Windows kills the whole tree itself -- so an orphaned run
+# cannot outlive the worker at all. That is stricter than POSIX, where recovery on
+# the next start is what cleans up; the difference is documented in SETUP.md.
+_JOBS = {}                      # pid -> job handle, kept open for the run's lifetime
+_JOB_OBJECT_EXTENDED_LIMIT = 9
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+
+
+def _kernel32():
+    import ctypes
+    return ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+def attach_job(proc):
+    """Put a freshly spawned child in a kill-on-close Job Object. Windows only.
+
+    Returns True if the child is now covered. On failure the caller keeps running --
+    a degraded kill is better than refusing to work -- but it is logged loudly,
+    because it silently weakens the guarantee everything else here depends on.
+    """
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    try:
+        k32 = _kernel32()
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [("ReadOperationCount", ctypes.c_ulonglong),
+                        ("WriteOperationCount", ctypes.c_ulonglong),
+                        ("OtherOperationCount", ctypes.c_ulonglong),
+                        ("ReadTransferCount", ctypes.c_ulonglong),
+                        ("WriteTransferCount", ctypes.c_ulonglong),
+                        ("OtherTransferCount", ctypes.c_ulonglong)]
+
+        class BASIC_LIMIT(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
+                        ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
+                        ("LimitFlags", wintypes.DWORD),
+                        ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t),
+                        ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.POINTER(ctypes.c_ulong)),
+                        ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class EXTENDED_LIMIT(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", BASIC_LIMIT),
+                        ("IoInfo", IO_COUNTERS),
+                        ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        info = EXTENDED_LIMIT()
+        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(job, _JOB_OBJECT_EXTENDED_LIMIT,
+                                           ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # proc._handle is the process HANDLE subprocess already owns; assigning by
+        # handle avoids reopening the pid and the recycling race that comes with it.
+        if not k32.AssignProcessToJobObject(job, int(proc._handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        _JOBS[proc.pid] = job
+        return True
+    except Exception as exc:                          # noqa: BLE001 - see below
+        # Deliberately broad: ctypes surfaces several unrelated exception types and
+        # none of them should stop the run. What matters is that the operator learns
+        # the strong guarantee is not in force for this run.
+        LOG.warning("could not place pid %s in a job object (%s); falling back to "
+                    "taskkill, which cannot reach processes whose parent already "
+                    "exited", getattr(proc, "pid", "?"), exc)
+        return False
+
+
+def _terminate_job(pid):
+    """Kill the whole job for a pid. Returns True if a job was found and terminated."""
+    job = _JOBS.pop(pid, None)
+    if not job:
+        return False
+    import ctypes
+    try:
+        k32 = _kernel32()
+        ok = bool(k32.TerminateJobObject(job, 1))
+        if not ok:
+            LOG.warning("TerminateJobObject failed for pid %s: %s",
+                        pid, ctypes.WinError(ctypes.get_last_error()))
+        k32.CloseHandle(job)
+        return ok
+    except Exception as exc:                          # noqa: BLE001
+        LOG.warning("TerminateJobObject raised for pid %s: %s", pid, exc)
+        return False
+
+
+def release_job(pid):
+    """Drop our handle on a finished run's job.
+
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE means the last handle closing kills whatever
+    is still in the job, so this doubles as the cleanup for a CLI that exited while
+    leaving a build or test runner behind. It is also why a worker crash cannot
+    strand a tree on Windows: the handle dies with the process.
+    """
+    if not IS_WINDOWS:
+        return
+    job = _JOBS.pop(pid, None)
+    if not job:
+        return
+    try:
+        _kernel32().CloseHandle(job)
+    except Exception as exc:                          # noqa: BLE001
+        LOG.warning("could not close job handle for pid %s: %s", pid, exc)
+
+
+def child_group_id(proc):
+    """The handle used later to kill the child and its descendants."""
+    if IS_WINDOWS:
+        # No process groups. The pid identifies the job we opened for it, and is
+        # also what the taskkill fallback needs.
+        return proc.pid
+    try:
+        return os.getpgid(proc.pid)
+    except OSError:
+        return proc.pid
+
+
+def _kill_tree_windows(pid, grace):
+    """Kill a process and everything it started, on Windows.
+
+    Job Object first, because it is the only mechanism that reaches descendants
+    whose intermediate parent has already exited. taskkill is the fallback for when
+    the job could not be created, and it is explicitly a weaker guarantee.
+    """
+    if _terminate_job(pid):
+        deadline = time.time() + min(grace, 5.0)
+        while time.time() < deadline:
+            if not _pid_alive_windows(pid):
+                return
+            time.sleep(0.2)
+        LOG.warning("pid %s still present after TerminateJobObject", pid)
+        return
+
+    LOG.warning("no job object for pid %s; using taskkill, which cannot reach "
+                "orphaned descendants", pid)
+    for args in (["taskkill", "/T", "/PID", str(pid)],
+                 ["taskkill", "/F", "/T", "/PID", str(pid)]):
+        try:
+            done = subprocess.run(args, **quiet_child(), stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, timeout=15)
+        except (OSError, subprocess.SubprocessError) as exc:
+            LOG.warning("%s failed: %s", " ".join(args), exc)
+            continue
+        # Exit codes carry the only signal there is: 128 means "no such process",
+        # 1 means it refused (access denied, or needs /F). Swallowing them makes a
+        # total failure look identical to a clean kill.
+        if done.returncode not in (0, 128):
+            LOG.warning("%s exited %d: %s", " ".join(args), done.returncode,
+                        (done.stdout or b"").decode("utf-8", "replace").strip()[:200])
+        deadline = time.time() + max(grace / 2.0, 1.0)
+        while time.time() < deadline:
+            if not _pid_alive_windows(pid):
+                return
+            time.sleep(0.2)
+    if _pid_alive_windows(pid):
+        LOG.error("pid %s survived taskkill /F /T; descendants may still be running "
+                  "in the project directory", pid)
+
+
+def _pid_alive_windows(pid):
+    """Whether a pid is running. Errs towards "alive", which makes callers escalate."""
+    try:
+        out = subprocess.run(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"],
+                             **quiet_child(),
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    text = (out.stdout or b"").decode("utf-8", "replace")
+    # CSV so the pid is its own quoted field. A substring test over the plain
+    # format can match a memory figure or another column and report a dead process
+    # as alive -- and on a localised Windows the "no tasks" message is translated,
+    # so absence of a known English string is not a usable test either.
+    for line in text.splitlines():
+        fields = [f.strip().strip('"') for f in line.split('","')]
+        if len(fields) >= 2 and fields[1] == str(pid):
+            return True
+    return False
+
+
 def kill_group(pgid: int, grace: float = 10.0) -> None:
     """Terminate a whole process group, politely and then not.
 
@@ -442,6 +756,9 @@ def kill_group(pgid: int, grace: float = 10.0) -> None:
     tree half-edited.
     """
     if pgid <= 1:
+        return
+    if IS_WINDOWS:
+        _kill_tree_windows(pgid, grace)
         return
     try:
         own = os.getpgid(0)
@@ -1039,6 +1356,7 @@ class Worker:
 
     def _run_stage(self, project, ticket, handle: RunHandle) -> None:
         argv, prompt = self.build_command(project, ticket, handle.stage)
+        argv = resolve_argv(argv, self.cfg["prompt_mode"])
         env = dict(os.environ)
         env.update({str(k): str(v) for k, v in self.cfg["env"].items()})
         # Handed to the child so a stage script can find the board without
@@ -1074,10 +1392,10 @@ class Worker:
                           else subprocess.DEVNULL,
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
-                    # Its own process group, so a timeout or a lost claim can
-                    # take down the CLI together with every shell, compiler and
-                    # test runner it started.
-                    start_new_session=True,
+                    # Its own process group / new Windows process group, so a
+                    # timeout or a lost claim can take down the CLI together with
+                    # every shell, compiler and test runner it started.
+                    **child_spawn_kwargs()
                 )
             except (OSError, ValueError) as exc:
                 LOG.error("cannot start %s: %s", argv[0], exc)
@@ -1086,10 +1404,10 @@ class Worker:
                 return
 
             handle.proc = proc
-            try:
-                handle.pgid = os.getpgid(proc.pid)
-            except OSError:
-                handle.pgid = proc.pid
+            # Windows only, and it must happen before the child gets far enough to
+            # spawn anything of its own: this is what makes the whole tree killable.
+            attach_job(proc)
+            handle.pgid = child_group_id(proc)
             # Recorded immediately so a worker crash leaves a trail to clean up.
             # The gap between Popen returning and this write is not zero, but it
             # is a few instructions wide; anything larger would need the child
@@ -1109,7 +1427,14 @@ class Worker:
                 except OSError as exc:
                     LOG.warning("could not send the prompt on stdin: %s", exc)
 
-            rc = self.supervise(handle, proc)
+            try:
+                rc = self.supervise(handle, proc)
+            finally:
+                # Closing the job handle is not just tidiness: with
+                # KILL_ON_JOB_CLOSE it also reaps anything the CLI left behind
+                # after exiting normally, which is the case the POSIX path relies
+                # on the process group for. No-op when the job was terminated.
+                release_job(proc.pid)
 
         self.finish(project, ticket, handle, rc)
 

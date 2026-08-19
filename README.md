@@ -116,6 +116,15 @@ distinction matters. It can be corrected later from the edit form.
 
 ![A research ticket, with its own vocabulary](docs/screens/research.png)
 
+## Requirements
+
+Python 3.9 or newer. Nothing to install -- standard library only.
+
+Runs on macOS, Linux and Windows. On Windows the background worker kills process
+trees with a Job Object rather than POSIX process groups. The Windows paths are
+written against documented Win32 behaviour but have not been run on a Windows
+machine -- WSL2 behaves exactly like Linux and is the safe choice for now.
+
 ## Quick start
 
 ```sh
