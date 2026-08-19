@@ -1,0 +1,2133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover so the board still reaches the edges on notched phones -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Gira</title>
+<style>
+/* ------------------------------------------------------------------ *
+ * Palette.
+ *
+ * Deliberately warm and low contrast. This page is read for long
+ * stretches while waiting on a stage to finish, and pure white behind
+ * near-black text is fatiguing. The page is the darkest surface, cards
+ * sit one step lighter, and text stops well short of #000.
+ * ------------------------------------------------------------------ */
+:root{
+  --bg:        #efece6;
+  --card:      #f7f4ef;
+  --card-2:    #fbf9f5;
+  --line:      #ded8ce;
+  --line-soft: #e8e2d9;
+  --ink:       #33302b;
+  --ink-2:     #6d665c;
+  --ink-3:     #938b7f;
+  --accent:    #4d6f8f;
+  --accent-bg: #e4ebf2;
+  --ok:        #4a7350;
+  --ok-bg:     #e2ecdf;
+  --warn:      #96682a;
+  --warn-bg:   #f2e8d6;
+  --bad:       #98504a;
+  --bad-bg:    #f2e0dd;
+  --shadow:    0 1px 2px rgba(60,50,40,.07), 0 1px 8px rgba(60,50,40,.05);
+  --radius:    9px;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-text-size-adjust:100%;
+  /* Column flex rather than calc(100vh - <header height>): the header
+     wraps its project tabs onto a second line on narrow screens, and any
+     hard-coded height would then either clip the panes or leave the page
+     scrolling behind them. dvh keeps mobile browser chrome out of it. */
+  display:flex;
+  flex-direction:column;
+  height:100vh;
+  height:100dvh;
+  overflow:hidden;
+}
+a{color:var(--accent)}
+h1,h2,h3{margin:0;font-weight:600}
+
+/* Inputs are 16px everywhere on purpose: mobile Safari zooms the whole
+   page when a focused field is smaller than 16px, and the zoom does not
+   come back on blur. Desktop can live with a slightly large field. */
+input,textarea,select,button{
+  font:inherit;
+  font-size:16px;
+  color:var(--ink);
+  font-family:inherit;
+}
+input[type=text],input[type=number],textarea,select{
+  width:100%;
+  background:var(--card-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:9px 11px;
+}
+textarea{resize:vertical;min-height:90px;line-height:1.5}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent-bg);border-color:var(--accent)}
+label{display:block;font-size:13px;color:var(--ink-2);margin:0 0 4px}
+
+button{
+  cursor:pointer;
+  background:var(--card-2);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:7px 12px;
+  min-height:34px;
+  color:var(--ink);
+}
+button:hover{background:#fff}
+button:active{transform:translateY(1px)}
+button[disabled]{opacity:.45;cursor:not-allowed}
+.btn-run{border-color:#c3d2df;background:var(--accent-bg)}
+.btn-run:hover{background:#eef3f8}
+.btn-danger{border-color:#dcc3c0;background:var(--bad-bg);color:var(--bad)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover{background:#42607c}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--ink-2)}
+.btn-ghost:hover{background:var(--card-2);border-color:var(--line)}
+
+/* ---------------- header ---------------- */
+header{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:8px 14px;
+  background:var(--card);
+  border-bottom:1px solid var(--line);
+  flex:0 0 auto;
+  z-index:20;
+}
+.brand{font-weight:600;letter-spacing:.2px;white-space:nowrap}
+.brand small{display:block;font-weight:400;font-size:11px;color:var(--ink-3);letter-spacing:0}
+.spacer{flex:1 1 auto}
+nav.tabs{display:flex;gap:4px;flex-wrap:wrap;min-width:0}
+nav.tabs button{
+  background:transparent;border-color:transparent;color:var(--ink-2);
+  padding:6px 10px;border-radius:99px;white-space:nowrap;
+}
+nav.tabs button:hover{background:var(--card-2);border-color:var(--line)}
+nav.tabs button.on{background:var(--ink);border-color:var(--ink);color:var(--card)}
+nav.tabs .n{opacity:.7;font-size:12px;margin-left:5px}
+#conn{font-size:12px;color:var(--ink-3);white-space:nowrap}
+#conn.bad{color:var(--bad)}
+
+/* ---------------- legend ----------------
+   The two symbols are the whole point of the legend: before clicking,
+   the reader must know whether a session is about to start moving. */
+#legend{
+  display:flex;gap:16px;flex-wrap:wrap;
+  padding:6px 14px;font-size:12.5px;color:var(--ink-2);
+  background:var(--card-2);border-bottom:1px solid var(--line-soft);
+  flex:0 0 auto;
+}
+#legend b{color:var(--ink);font-weight:600}
+.sym{font-size:13px}
+.sym-run{color:var(--accent)}
+.sym-info{color:var(--ink-3)}
+
+/* ---------------- layout ---------------- */
+main{
+  display:grid;
+  /* minmax(0,1fr) rather than 1fr on both tracks. A bare 1fr is
+     minmax(auto,1fr) and auto's floor is the content's own width, so a
+     single long unbroken title would push the grid wider than the
+     viewport and the whole page would scroll sideways. */
+  grid-template-columns:minmax(300px,380px) minmax(0,1fr);
+  gap:0;
+  flex:1 1 auto;
+  min-height:0;
+}
+#listPane{
+  border-right:1px solid var(--line);
+  display:flex;flex-direction:column;min-width:0;min-height:0;
+  background:var(--bg);
+}
+#detailPane{overflow:auto;min-width:0;min-height:0;padding:14px}
+#filterbar{
+  padding:8px 10px;border-bottom:1px solid var(--line-soft);
+  background:var(--card-2);
+}
+#filterbar nav.tabs button{font-size:13.5px;padding:5px 9px}
+#list{overflow:auto;flex:1 1 auto;padding:8px;min-height:0}
+.backbar{display:none}
+
+/* Declared before the narrow media query so the query's override wins;
+   a later rule of equal specificity would silently undo it. */
+.narrow-only{display:none}
+
+@media (max-width:759px){
+  main{
+    /* one pane at a time; same minmax(0,1fr) reasoning as above */
+    grid-template-columns:minmax(0,1fr);
+  }
+  #listPane{border-right:none}
+  #detailPane{display:none}
+  body.pane-detail #listPane{display:none}
+  body.pane-detail #detailPane{display:block}
+  body.pane-detail .backbar{display:block}
+  /* comfortable touch targets: 44px is the smallest reliably hittable
+     control with a thumb, and cramped rows cause mis-taps on gates */
+  button{min-height:44px;padding:10px 14px}
+  nav.tabs button{min-height:44px;padding:6px 10px;font-size:14px}
+  .card{padding:12px}
+  header{padding:6px 10px;gap:6px}
+  /* A phone screen has no room to spend on chrome. The spacer would
+     claim a whole row to itself and push the tabs apart, the strapline
+     and the connection word are both decoration, and the legend keeps
+     only its two symbols. */
+  .spacer{display:none}
+  .brand small{display:none}
+  .brand{font-size:14px}
+  #conn{font-size:11px}
+  #legend{padding:5px 10px;gap:12px;font-size:12px}
+  .wide-only{display:none}
+  .narrow-only{display:inline}
+}
+
+/* ---------------- ticket list ---------------- */
+.card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.row{
+  display:block;width:100%;text-align:left;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:9px 11px;margin:0 0 7px;box-shadow:var(--shadow);
+  min-height:auto;
+}
+.row:hover{background:var(--card-2)}
+.row.on{border-color:var(--accent);background:var(--card-2);box-shadow:0 0 0 1px var(--accent) inset}
+.row .top{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:3px}
+.row .tid{font-size:11.5px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .ttl{
+  font-weight:600;font-size:14.5px;line-height:1.35;
+  /* break anything: a pasted stack trace as a title must not widen the pane */
+  overflow-wrap:anywhere;
+}
+.row .ttl.auto{font-weight:500;font-style:italic;color:var(--ink-2)}
+.row .snip{font-size:12.5px;color:var(--ink-2);margin-top:3px;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row .bot{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.empty{color:var(--ink-3);font-size:13.5px;padding:16px;text-align:center}
+
+/* ---------------- badges ---------------- */
+.b{
+  display:inline-block;font-size:11.5px;line-height:1.5;
+  padding:1px 7px;border-radius:99px;border:1px solid var(--line);
+  background:var(--card-2);color:var(--ink-2);white-space:nowrap;
+}
+.b.accent{background:var(--accent-bg);border-color:#c8d6e2;color:#3d5c78}
+.b.ok{background:var(--ok-bg);border-color:#cadcc6;color:var(--ok)}
+.b.warn{background:var(--warn-bg);border-color:#e3d3b6;color:var(--warn)}
+.b.bad{background:var(--bad-bg);border-color:#e3c9c5;color:var(--bad)}
+.b.type-bug{background:var(--bad-bg);border-color:#e3c9c5;color:var(--bad)}
+.b.type-feature{background:#dfeaf8;border-color:#a9c4e4;color:#2563a8}
+.b.type-research{background:#ece6f5;border-color:#c9bde0;color:#6b46a8}
+.b.sev-high{background:var(--bad-bg);border-color:#e3c9c5;color:var(--bad)}
+.b.sev-med{background:var(--warn-bg);border-color:#e3d3b6;color:var(--warn)}
+.b.sev-low{background:var(--card-2)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ink-3);margin-right:2px}
+.dot.live{background:var(--ok);animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ---------------- detail ---------------- */
+#detail h2{font-size:19px;line-height:1.3;overflow-wrap:anywhere}
+.sec{margin:12px 0;padding:12px;background:var(--card);border:1px solid var(--line);
+  border-radius:var(--radius);box-shadow:var(--shadow)}
+.sec h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin-bottom:7px}
+.sec.empty-sec{background:transparent;box-shadow:none;border-style:dashed;color:var(--ink-3)}
+.meta{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:7px 0 0}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}
+.hint{font-size:12.5px;color:var(--ink-2);margin-top:6px}
+.notice{padding:9px 11px;border-radius:var(--radius);font-size:13px;margin:10px 0}
+.notice.warn{background:var(--warn-bg);border:1px solid #e3d3b6;color:var(--warn)}
+.notice.info{background:var(--accent-bg);border:1px solid #c8d6e2;color:#3d5c78}
+.notice.ok{background:var(--ok-bg);border:1px solid #cadcc6;color:var(--ok)}
+
+/* rendered prose */
+.prose{overflow-wrap:anywhere}
+.prose p{margin:0 0 8px}
+.prose h1,.prose h2,.prose h3{margin:12px 0 6px;font-size:15px}
+.prose ul{margin:0 0 8px;padding-left:20px}
+.prose code{background:var(--card-2);border:1px solid var(--line-soft);border-radius:4px;padding:0 4px;font-size:13px}
+.prose pre{background:var(--card-2);border:1px solid var(--line-soft);border-radius:var(--radius);
+  padding:9px 11px;overflow-x:auto;margin:0 0 8px}
+.prose pre code{border:none;background:none;padding:0}
+.prose img.mdimg{max-width:100%;height:auto;border-radius:var(--radius);border:1px solid var(--line);
+  cursor:zoom-in;display:block;margin:6px 0}
+.prose blockquote{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--line);color:var(--ink-2)}
+
+/* timeline */
+.log{list-style:none;margin:0;padding:0;font-size:13px}
+.log li{display:flex;gap:8px;padding:3px 0;border-bottom:1px dashed var(--line-soft)}
+.log li:last-child{border-bottom:none}
+.log .t{color:var(--ink-3);font-size:11.5px;white-space:nowrap;min-width:88px;font-variant-numeric:tabular-nums}
+.log .w{color:var(--ink-2);white-space:nowrap}
+.log .x{overflow-wrap:anywhere}
+
+/* comments */
+.cmt{padding:8px 0;border-bottom:1px dashed var(--line-soft)}
+.cmt:last-child{border-bottom:none}
+.cmt .who{font-size:12px;color:var(--ink-3);margin-bottom:2px}
+.cmt .who b{color:var(--ink-2);font-weight:600}
+.cmt.ai{background:var(--card-2);border-radius:var(--radius);padding:8px 10px;border-bottom:none;margin-bottom:6px}
+
+details{margin:6px 0}
+summary{cursor:pointer;color:var(--ink-2);font-size:13px;padding:4px 0}
+
+/* ---------------- overlays ---------------- */
+.veil{
+  position:fixed;inset:0;background:rgba(45,38,30,.42);
+  display:flex;align-items:center;justify-content:center;padding:16px;z-index:60;
+}
+.sheet{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 12px 40px rgba(50,40,30,.25);
+  width:min(620px,100%);max-height:88vh;overflow:auto;padding:16px;
+}
+.sheet h2{font-size:16px;margin-bottom:10px}
+.field{margin:0 0 10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+@media (max-width:559px){.grid2{grid-template-columns:minmax(0,1fr)}}
+#lightbox img{max-width:96vw;max-height:92vh;border-radius:8px;background:var(--card)}
+#toast{
+  position:fixed;left:50%;bottom:22px;transform:translateX(-50%);
+  background:var(--ink);color:var(--card);padding:9px 15px;border-radius:99px;
+  font-size:13.5px;z-index:80;max-width:92vw;box-shadow:0 6px 20px rgba(40,32,26,.3);
+}
+#toast.bad{background:var(--bad)}
+[hidden]{display:none !important}
+
+/* ---------------- other views ---------------- */
+.view{padding:14px;overflow:auto;flex:1 1 auto;min-height:0}
+.viewhead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+.kv{display:grid;grid-template-columns:130px minmax(0,1fr);gap:4px 10px;font-size:13.5px}
+.kv dt{color:var(--ink-3)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.vocab-row{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+.vocab-row input[type=text]{flex:1 1 90px;width:auto;min-width:0}
+.vocab-row select{flex:0 0 108px;width:auto}
+.vocab-row label.inline{display:inline-flex;align-items:center;gap:4px;margin:0;font-size:13px;white-space:nowrap}
+/* Compact so a whole vocabulary row fits on one line inside the editor
+   column; a wrapped "remove" reads as if it belongs to the next row. */
+.vocab-row button[data-rm]{flex:0 0 auto;padding:4px 9px;min-height:32px;line-height:1;font-size:17px;color:var(--ink-3)}
+.plist button{width:100%;text-align:left;margin-bottom:6px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.dropzone{outline:2px dashed var(--accent);outline-offset:-4px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span id="boardTitle">Gira</span><small id="whoami">local board</small></div>
+  <nav class="tabs" id="projtabs"></nav>
+  <span class="spacer"></span>
+  <nav class="tabs" id="viewtabs"></nav>
+  <button id="newBtn" class="btn-run" title="Filing a ticket wakes the AI">&#9654; new ticket</button>
+  <span id="conn">connecting</span>
+</header>
+
+<div id="legend">
+  <span><b class="sym sym-run">&#9654;</b>
+    <span class="wide-only">hands work to the AI &mdash; a session will start on it</span>
+    <span class="narrow-only">starts the AI</span></span>
+  <span><b class="sym sym-info">&#9675;</b>
+    <span class="wide-only">records something on the board &mdash; nothing starts</span>
+    <span class="narrow-only">records only</span></span>
+  <span class="sym-info wide-only">Approvals and QA are yours alone; automation can never click them.</span>
+</div>
+
+<main id="boardView">
+  <section id="listPane">
+    <div id="filterbar"><nav class="tabs" id="filtertabs"></nav></div>
+    <div id="list"></div>
+  </section>
+  <section id="detailPane">
+    <div class="backbar"><button class="btn-ghost" id="backBtn">&larr; all tickets</button></div>
+    <div id="detail"></div>
+  </section>
+</main>
+
+<section class="view" id="discussionView" hidden>
+  <div class="viewhead">
+    <h2>Discussion</h2>
+    <span class="sym-info" style="font-size:12.5px">Board-wide notes. Anything you write here wakes the AI.</span>
+  </div>
+  <div class="card" style="padding:12px;margin-bottom:12px">
+    <label for="noteBox">Write a note</label>
+    <textarea id="noteBox" placeholder="Context, a decision, something you noticed..."></textarea>
+    <div class="actions" style="margin-bottom:0">
+      <button class="btn-run" id="noteSend">&#9654; post note</button>
+      <span class="hint" id="noteScope"></span>
+    </div>
+  </div>
+  <div id="notesList"></div>
+</section>
+
+<section class="view" id="knowledgeView" hidden>
+  <div class="viewhead">
+    <h2>Knowledge</h2>
+    <span class="hint" id="kMeta"></span>
+  </div>
+  <div class="card" style="padding:12px">
+    <label for="kBox">Project notes the AI reads before it starts (markdown)</label>
+    <textarea id="kBox" style="min-height:320px" class="mono"></textarea>
+    <div class="actions" style="margin-bottom:0">
+      <button id="kSave">&#9675; save</button>
+      <button class="btn-ghost" id="kReload">reload</button>
+      <span class="hint" id="kState"></span>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="settingsView" hidden>
+  <div class="viewhead"><h2>Projects</h2></div>
+  <div class="grid2">
+    <div>
+      <div class="plist" id="plist"></div>
+      <button id="pNew">+ new project</button>
+      <p class="hint">The AI reads <a href="/connect" target="_blank" rel="noopener">/connect</a> to learn how to talk to this board.</p>
+    </div>
+    <div class="card" style="padding:12px" id="peditWrap" hidden>
+      <h3 id="peditTitle" style="margin-bottom:10px">Edit project</h3>
+      <div class="field"><label for="pKey">Key (short, uppercase; ticket ids look like KEY-12)</label>
+        <input type="text" id="pKey" autocomplete="off"></div>
+      <div class="field"><label for="pName">Name</label><input type="text" id="pName" autocomplete="off"></div>
+      <div class="field"><label for="pPath">Path on this machine</label>
+        <input type="text" id="pPath" class="mono" placeholder="./data" autocomplete="off"></div>
+      <div class="grid2">
+        <div class="field"><label for="pTimeout">Stage timeout (minutes)</label>
+          <input type="number" id="pTimeout" min="1" step="1"></div>
+        <div class="field"><label for="pLang">Working language for prose</label>
+          <select id="pLang"><option value="en">en</option><option value="mixed">mixed (follow each ticket)</option></select></div>
+      </div>
+      <div class="field">
+        <label class="inline" style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" id="pAuto" style="width:auto"> auto-run: a background session may pick up queued work
+        </label>
+        <label class="inline" style="display:flex;align-items:center;gap:8px;margin-top:6px">
+          <input type="checkbox" id="pDefer" style="width:auto"> defer to an interactive session when one is present
+        </label>
+        <label class="inline" style="display:flex;align-items:center;gap:8px;margin-top:6px">
+          <input type="checkbox" id="pHidden" style="width:auto"> hide from the project tabs
+        </label>
+        <label class="inline" style="display:flex;align-items:center;gap:8px;margin-top:6px">
+          <input type="checkbox" id="pArchived" style="width:auto"> archived
+        </label>
+      </div>
+      <div class="field"><label for="pAreas">Areas (comma separated)</label>
+        <input type="text" id="pAreas" placeholder="api, ui, storage" autocomplete="off"></div>
+      <div class="field">
+        <label>QA kinds &mdash; how a fix comes back to you</label>
+        <div id="pQa"></div>
+        <button class="btn-ghost" id="pQaAdd">+ add kind</button>
+        <p class="hint">Parked kinds are waiting on something outside this machine. They are kept out of
+          &ldquo;needs review&rdquo; and get their own tab. <span class="mono">verified-myself</span> is reserved:
+          it closes the ticket and can never be parked.</p>
+      </div>
+      <div class="field">
+        <label>Deploy states</label>
+        <div id="pDeploy"></div>
+        <button class="btn-ghost" id="pDeployAdd">+ add state</button>
+      </div>
+      <div class="field"><label for="pNotes">Notes</label><textarea id="pNotes"></textarea></div>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn-primary" id="pSave">&#9675; save project</button>
+        <button class="btn-ghost" id="pCancel">cancel</button>
+        <span class="hint" id="pState"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="veil" id="newForm" hidden>
+  <div class="sheet">
+    <h2>New ticket</h2>
+    <div class="field"><label for="nt_project">Project</label><select id="nt_project"></select></div>
+    <div class="field"><label for="nt_type">Type</label>
+      <select id="nt_type"></select>
+      <div class="hint" id="nt_typeHint"></div></div>
+    <div class="field"><label for="nt_title">Title <span class="sym-info">(optional &mdash; one is derived from the body)</span></label>
+      <input type="text" id="nt_title" autocomplete="off" autocapitalize="sentences"></div>
+    <div class="field"><label for="nt_body">What happened? Paste or drag an image straight in.</label>
+      <textarea id="nt_body" style="min-height:150px" autocomplete="off"></textarea></div>
+    <div class="grid2">
+      <div class="field"><label for="nt_area">Area</label><input type="text" id="nt_area" list="areaList" autocomplete="off">
+        <datalist id="areaList"></datalist></div>
+      <div class="field"><label for="nt_sev">Severity</label>
+        <select id="nt_sev"><option value="med">med</option><option value="high">high</option><option value="low">low</option></select></div>
+    </div>
+    <div class="actions" style="margin-bottom:0">
+      <button class="btn-run" id="ntSave">&#9654; file it</button>
+      <button class="btn-ghost" id="ntCancel">cancel</button>
+      <span class="hint" id="ntState"></span>
+    </div>
+  </div>
+</div>
+
+<div class="veil" id="modal" hidden>
+  <div class="sheet">
+    <h2 id="modalTitle"></h2>
+    <p class="hint" id="modalHint"></p>
+    <textarea id="modalText" style="min-height:110px"></textarea>
+    <div class="actions" style="margin-bottom:0">
+      <button class="btn-primary" id="modalOk">confirm</button>
+      <button class="btn-ghost" id="modalCancel">cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="veil" id="lightbox" hidden><img id="lightboxImg" alt=""></div>
+<div id="toast" hidden></div>
+
+<script>
+"use strict";
+
+/* =====================================================================
+ * Gira UI.
+ *
+ * One file, no framework, no external request. It speaks only to the
+ * board's own HTTP API on the same origin.
+ *
+ * Two rules shape almost every decision below:
+ *
+ *  1. The board polls, so the screen can repaint at any moment. Anything
+ *     the user is part-way through typing must survive that. The right
+ *     pane is therefore frozen while a compose surface is open or has
+ *     text in it.
+ *  2. Approvals are a human gate. The UI marks, in the button itself,
+ *     whether pressing it will set a session in motion.
+ * ===================================================================== */
+
+var POLL_MS      = 4000;   /* board refresh */
+/* Both are replaced by the server's own values on the first poll; these are
+   only what to assume until the first payload lands. */
+var WORK_TTL_S   = 300;    /* a "working" marker counts as live for 5 min */
+var PRESENCE_TTL = 600;
+
+var QUEUE_STATUSES  = ["new", "cause-approved", "solution-approved"];
+/* A ticket's type decides only what its steps are CALLED. The server sends the
+   whole vocabulary in S.types, so the UI never invents wording of its own: if the
+   two disagreed, a button would promise something the pipeline does not do. */
+function lane(t){
+  var d = (S.types || {})[(t && t.type) || "bug"];
+  return d || {label: "Bug", stage: {}, field: {}, gate: {}, queued: {}, deploy: true};
+}
+function fieldWord(t, stage){ return lane(t).field[stage] || stage; }
+
+var REVIEW_STATUSES = ["cause-review", "solution-review", "fixed"];
+
+/* The stage each queue status is waiting for. Shown so the reader knows
+   what the session will actually do when it picks the ticket up. */
+var STAGE_KEY_OF = {
+  "new": "cause", "cause-approved": "solution", "solution-approved": "fix"
+};
+/* What a queued ticket is waiting for, in ITS type's words. Telling the reader a
+   research ticket is "queued for root-cause analysis" is simply false, and it is
+   the sentence they read while deciding whether to go and do it themselves. */
+/* Two different shapes are needed and they are not interchangeable:
+   stage[] is a verb phrase ("frame the question") that reads correctly on a
+   button, and queued[] is a standalone sentence ("queued: needs framing") that
+   reads correctly in a banner. Reusing one for the other produces
+   "Queued for frame the question". */
+function stageNoun(t){
+  var k = STAGE_KEY_OF[t.status];
+  if (!k) return "";
+  return (lane(t).queued || {})[k] || ("queued for the " + k + " stage");
+}
+
+var DEFAULT_QA_KINDS = [
+  {name: "verified-myself",  tab: "verified-myself",  parked: false},
+  {name: "needs-your-try",   tab: "needs-your-try",   parked: false},
+  {name: "needs-your-call",  tab: "needs-your-call",  parked: false}
+];
+var DEFAULT_DEPLOY_KINDS = [
+  {name: "not-deployed", tone: "none"},
+  {name: "deployed",     tone: "doing"},
+  {name: "verified",     tone: "done"}
+];
+
+var RUN = '<span class="sym sym-run">&#9654;</span> ';   /* wakes the AI */
+var INF = '<span class="sym sym-info">&#9675;</span> ';  /* records only */
+
+/* ------------------------------------------------------------------ *
+ * State
+ * ------------------------------------------------------------------ */
+var S = {
+  tickets:   [],
+  notes:     [],
+  projects:  [],
+  presence:  [],
+  me:        "",
+  title:     "",        /* board title from the server's config */
+  uiStamp:   null,      /* ui.html mtime reported by the server */
+  project:   "",        /* "" means every visible project */
+  filter:    "review",
+  sel:       null,      /* selected ticket id */
+  view:      "board",
+  pane:      "list",    /* mobile: which pane is showing */
+  loaded:    false,
+  maxNid:    0,
+  lastPost:  0,         /* ms of our own last write, for chime attribution */
+  skew:      0,         /* server clock minus browser clock, in seconds */
+  lastList:  "",
+  lastDetail:"",
+  editing:   null,      /* ticket id being edited inline */
+  modalCb:   null,
+  kDirty:    false,
+  kProject:  "",
+  pEditKey:  null,      /* project key open in the settings editor */
+  drafts:    {}         /* half-written comments, keyed by ticket id */
+};
+
+function $(id){ return document.getElementById(id); }
+
+/* ------------------------------------------------------------------ *
+ * Small helpers
+ * ------------------------------------------------------------------ */
+function esc(s){
+  return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+function nowS(){
+  /* Every timestamp on the board is written by the server. When the
+     server tells us its own clock we correct for the difference; when it
+     does not, the browser is almost certainly on the same machine and
+     the skew is zero. */
+  return (Date.now() / 1000) + S.skew;
+}
+
+/* Ticket rows may arrive flat, or as {id, project, status, data:{...}}
+   with data either an object or a JSON string. Normalise once so the
+   rest of the file can just read t.title. */
+function flatten(t){
+  if (!t || typeof t !== "object") return {};
+  var d = t.data;
+  if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = null; } }
+  if (d && typeof d === "object") {
+    var out = {}, k;
+    for (k in d) if (Object.prototype.hasOwnProperty.call(d, k)) out[k] = d[k];
+    out.id = t.id; out.project = t.project; out.ord = t.ord; out.status = t.status;
+    return out;
+  }
+  return t;
+}
+
+/* JSON list columns may already be parsed by the server or may still be
+   a string. Accept both rather than guessing. */
+function asList(v){
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string" && v.trim()) {
+    try { var p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch (e) { return []; }
+  }
+  return [];
+}
+
+function normQaKinds(p){
+  var raw = asList(p && p.qa_kinds);
+  if (!raw.length) return DEFAULT_QA_KINDS.slice();
+  return raw.map(function(k){
+    if (typeof k === "string") return {name: k, tab: k, parked: false};
+    var name = String(k.name || "");
+    /* "verified-myself" closes the ticket; parking it would mean a ticket
+       that is both finished and un-checkable, so the flag is dropped. */
+    var parked = !!k.parked && name !== "verified-myself";
+    return {name: name, tab: String(k.tab || name), parked: parked};
+  }).filter(function(k){ return k.name; });
+}
+
+function normDeployKinds(p){
+  var raw = asList(p && p.deploy_kinds);
+  if (!raw.length) return DEFAULT_DEPLOY_KINDS.slice();
+  return raw.map(function(k){
+    if (typeof k === "string") return {name: k, tone: "none"};
+    var tone = String(k.tone || "none");
+    if (["none","doing","done"].indexOf(tone) < 0) tone = "none";
+    return {name: String(k.name || ""), tone: tone};
+  }).filter(function(k){ return k.name; });
+}
+
+function projectOf(key){
+  for (var i = 0; i < S.projects.length; i++) if (S.projects[i].key === key) return S.projects[i];
+  return null;
+}
+
+function visibleProjects(){
+  return S.projects.filter(function(p){ return !p.hidden && !p.archived; });
+}
+
+/* Relative time. `created` and log timestamps are server-formatted text;
+   if it does not parse as a date we show it verbatim rather than lying. */
+function parseWhen(v){
+  if (typeof v === "number" && isFinite(v)) return v > 1e11 ? v / 1000 : v;
+  if (typeof v === "string" && v) {
+    var ms = Date.parse(v.indexOf("T") < 0 ? v.replace(" ", "T") : v);
+    if (!isNaN(ms)) return ms / 1000;
+  }
+  return null;
+}
+function ago(v){
+  var t = parseWhen(v);
+  if (t === null) return String(v || "");
+  var d = nowS() - t;
+  if (d < 45) return "just now";
+  if (d < 3600) return Math.round(d / 60) + "m ago";
+  if (d < 86400) return Math.round(d / 3600) + "h ago";
+  if (d < 86400 * 30) return Math.round(d / 86400) + "d ago";
+  var dt = new Date(t * 1000);
+  return dt.toISOString().slice(0, 10);
+}
+function shortWhen(v){
+  var t = parseWhen(v);
+  if (t === null) return String(v || "");
+  var dt = new Date(t * 1000);
+  var p = function(n){ return (n < 10 ? "0" : "") + n; };
+  return p(dt.getMonth() + 1) + "-" + p(dt.getDate()) + " " + p(dt.getHours()) + ":" + p(dt.getMinutes());
+}
+function mins(sec){ return Math.max(1, Math.round(sec / 60)); }
+
+/* ------------------------------------------------------------------ *
+ * Markdown, deliberately small
+ *
+ * Everything is HTML-escaped first and the markdown patterns are matched
+ * against the escaped text; the syntax characters survive escaping, so
+ * no unescaped user text can reach the DOM.
+ * ------------------------------------------------------------------ */
+function safeUrl(u){
+  var s = String(u || "").trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^\/[^/]/.test(s)) return s;          /* same-origin absolute, e.g. /img/x.png */
+  if (/^\.{0,2}\//.test(s)) return s;       /* relative */
+  if (/^(mailto|tel):/i.test(s)) return s;
+  return "#";                                /* javascript:, data:, anything else */
+}
+
+function inlineMd(s){
+  return s
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function(_, alt, url){
+      return '<img class="mdimg" loading="lazy" alt="' + alt + '" src="' + esc(safeUrl(url)) + '">';
+    })
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function(_, txt, url){
+      return '<a href="' + esc(safeUrl(url)) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>";
+    })
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+}
+
+function md(src){
+  if (!src) return "";
+  var lines = String(src).split(/\r?\n/);
+  var out = [], code = false, list = false, para = [];
+  function flushPara(){
+    if (para.length) { out.push("<p>" + inlineMd(para.join("<br>")) + "</p>"); para = []; }
+  }
+  function closeList(){ if (list) { out.push("</ul>"); list = false; } }
+  for (var i = 0; i < lines.length; i++) {
+    var raw = lines[i];
+    if (/^\s*```/.test(raw)) {
+      flushPara(); closeList();
+      if (code) { out.push("</code></pre>"); code = false; }
+      else { out.push("<pre><code>"); code = true; }
+      continue;
+    }
+    if (code) { out.push(esc(raw) + "\n"); continue; }
+    var line = esc(raw);
+    if (!raw.trim()) { flushPara(); closeList(); continue; }
+    var h = /^(#{1,3})\s+(.*)$/.exec(raw);
+    if (h) {
+      flushPara(); closeList();
+      var lvl = h[1].length;
+      out.push("<h" + lvl + ">" + inlineMd(esc(h[2])) + "</h" + lvl + ">");
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(raw)) {
+      flushPara();
+      if (!list) { out.push("<ul>"); list = true; }
+      out.push("<li>" + inlineMd(esc(raw.replace(/^\s*[-*+]\s+/, ""))) + "</li>");
+      continue;
+    }
+    if (/^\s*>\s?/.test(raw)) {
+      flushPara(); closeList();
+      out.push("<blockquote>" + inlineMd(esc(raw.replace(/^\s*>\s?/, ""))) + "</blockquote>");
+      continue;
+    }
+    closeList();
+    para.push(line);
+  }
+  if (code) out.push("</code></pre>");
+  flushPara(); closeList();
+  return out.join("");
+}
+
+/* For list snippets: an image mark is noise at one line of preview. */
+function stripImages(s){ return String(s || "").replace(/!\[[^\]]*\]\([^)]*\)/g, " "); }
+function snippet(s, n){
+  var t = stripImages(s).replace(/[`*#>_]/g, "").replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1) + "…" : t;
+}
+
+/* ------------------------------------------------------------------ *
+ * Ticket classification
+ * ------------------------------------------------------------------ */
+function workingAge(t){
+  var w = t.working_at;
+  if (typeof w !== "number" || !isFinite(w)) return null;
+  return nowS() - w;
+}
+function workingFresh(t){
+  var a = workingAge(t);
+  return a !== null && a >= 0 && a < WORK_TTL_S;
+}
+/* A marker that expired while the ticket is still sitting in a queue
+   status means the stage never posted its result. That is worth saying
+   out loud: the alternative is a ticket that looks queued forever. */
+function workingStalled(t){
+  var a = workingAge(t);
+  return a !== null && a >= WORK_TTL_S && QUEUE_STATUSES.indexOf(t.status) >= 0;
+}
+
+function qaKindOf(t){
+  var by = t.qa_by;
+  if (!by) return null;
+  var kinds = normQaKinds(projectOf(t.project));
+  for (var i = 0; i < kinds.length; i++) if (kinds[i].name === by) return kinds[i];
+  return {name: String(by), tab: String(by), parked: false};
+}
+
+function bucket(t){
+  if (t.status === "shelved") return "shelved";
+  if (t.status === "closed")  return "done";
+  if (t.status === "fixed") {
+    var k = qaKindOf(t);
+    /* Parked work is waiting on something the human cannot check yet, so
+       it must not sit in "needs review" nagging for an answer. */
+    if (k && k.parked) return "parked:" + k.name;
+    return "review";
+  }
+  if (REVIEW_STATUSES.indexOf(t.status) >= 0) return "review";
+  if (QUEUE_STATUSES.indexOf(t.status) >= 0) return workingFresh(t) ? "working" : "queued";
+  return "review";
+}
+
+function inScope(t){
+  if (S.project) return t.project === S.project;
+  var p = projectOf(t.project);
+  return !p || (!p.hidden && !p.archived);
+}
+function scoped(){ return S.tickets.filter(inScope); }
+
+/* Will anything actually pick queued work up? Either the project runs a
+   background session on its own, or a session is present right now. */
+function sessionsFor(key){
+  return S.presence.filter(function(r){ return r.project === key && r.fresh; });
+}
+function hasRunner(key){
+  var p = projectOf(key);
+  if (p && p.auto_run) return true;
+  return sessionsFor(key).length > 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Presence, extracted defensively
+ *
+ * Presence may ride along on /api/tickets as a list, as a map, or hang
+ * off each project row. Whatever shape arrives, reduce it to
+ * {project, session_label, fresh}.
+ * ------------------------------------------------------------------ */
+function readPresence(d){
+  var rows = [];
+  function push(project, r){
+    if (typeof r === "string") r = {session_label: r};
+    if (!r || typeof r !== "object") return;
+    var fresh = true;
+    if (typeof r.fresh === "boolean") fresh = r.fresh;
+    else if (typeof r.age_s === "number") fresh = r.age_s < PRESENCE_TTL;
+    else if (typeof r.ts === "number") fresh = (nowS() - r.ts) < PRESENCE_TTL;
+    rows.push({
+      project: r.project || project || "",
+      session_label: String(r.session_label || r.label || "session"),
+      since: r.since,
+      fresh: fresh
+    });
+  }
+  var p = d.presence || d.sessions;
+  if (Array.isArray(p)) p.forEach(function(r){ push(r.project, r); });
+  else if (p && typeof p === "object") {
+    Object.keys(p).forEach(function(k){
+      var v = p[k];
+      if (Array.isArray(v)) v.forEach(function(r){ push(k, r); });
+      else push(k, v);
+    });
+  }
+  (d.projects || []).forEach(function(pr){
+    var list = pr.presence || pr.sessions;
+    if (Array.isArray(list)) list.forEach(function(r){ push(pr.key, r); });
+  });
+  return rows;
+}
+
+/* ------------------------------------------------------------------ *
+ * Network
+ * ------------------------------------------------------------------ */
+function api(path, opts){
+  return fetch(path, opts).then(function(r){
+    var ct = r.headers.get("content-type") || "";
+    var body = ct.indexOf("json") >= 0 ? r.json() : r.text();
+    return body.then(function(b){
+      if (!r.ok) {
+        var msg = (b && b.error) || (typeof b === "string" && b.slice(0, 200)) || ("HTTP " + r.status);
+        var err = new Error(msg); err.status = r.status; err.body = b;
+        throw err;
+      }
+      return b;
+    });
+  });
+}
+
+function act(action, payload){
+  var body = {action: action};
+  for (var k in payload) if (Object.prototype.hasOwnProperty.call(payload, k)) body[k] = payload[k];
+  S.lastPost = Date.now();
+  return api("/api/tickets", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)
+  });
+}
+
+function toast(msg, bad){
+  var el = $("toast");
+  el.textContent = msg;
+  el.className = bad ? "bad" : "";
+  el.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function(){ el.hidden = true; }, bad ? 6000 : 2600);
+}
+function fail(e){ toast(e && e.message ? e.message : "something went wrong", true); }
+
+/* ------------------------------------------------------------------ *
+ * Compose guard
+ *
+ * The board repaints every four seconds. If it repainted the detail pane
+ * while a comment was half written, the text would vanish mid-sentence,
+ * so the whole right-hand pane freezes while any compose surface is live.
+ * The left list keeps refreshing: it holds nothing the user is typing.
+ * ------------------------------------------------------------------ */
+function composing(){
+  if (!$("newForm").hidden) return true;
+  if (!$("modal").hidden) return true;
+  if (S.editing) return true;
+  var c = $("comment");
+  if (c && c.value.trim()) return true;
+  var a = document.activeElement;
+  if (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.tagName === "SELECT")) {
+    if ($("detailPane").contains(a)) return true;
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ *
+ * The chime
+ *
+ * Two sine partials, one short decay envelope. No audio file, so nothing
+ * to fetch. Browsers keep the audio context suspended until the page has
+ * had a real user gesture; that is expected, and the first click of the
+ * session unblocks it.
+ * ------------------------------------------------------------------ */
+var audio = null;
+function chime(){
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audio) audio = new AC();
+    if (audio.state === "suspended") audio.resume();
+    var t = audio.currentTime;
+    var g = audio.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
+    g.connect(audio.destination);
+    [660, 988].forEach(function(f, i){
+      var o = audio.createOscillator();
+      o.type = "sine";
+      o.frequency.setValueAtTime(f, t);
+      o.connect(g);
+      o.start(t + i * 0.09);
+      o.stop(t + 1.05);
+    });
+  } catch (e) {
+    /* A missing or blocked audio device must never break the poll loop. */
+  }
+}
+
+/* A discussion note is one with no ticket reference. */
+function isDiscussion(n){ return !n.ref; }
+function aiAuthored(n){
+  if (S.me) return String(n.who || "") !== S.me;
+  /* Without a configured human name we cannot know for certain. A note
+     that lands within a few seconds of our own submit is ours. */
+  return (Date.now() - S.lastPost) > 4000;
+}
+
+/* ------------------------------------------------------------------ *
+ * Poll
+ * ------------------------------------------------------------------ */
+function poll(){
+  /* Fetched without ?project= on purpose: the project tabs show a count
+     each, and a filtered fetch could not produce the other counts. */
+  return api("/api/tickets")
+    .then(function(d){
+      $("conn").textContent = "live";
+      $("conn").className = "";
+
+      if (typeof d._now === "number") S.skew = d._now - (Date.now() / 1000);
+
+      /* TTLs come from the server as relative seconds so a browser with a
+         skewed clock still decides "is this still live" the same way the
+         server would. The constants above are only a fallback. */
+      if (d._ttl) {
+        if (typeof d._ttl.working_s === "number") WORK_TTL_S = d._ttl.working_s;
+        if (typeof d._ttl.presence_s === "number") PRESENCE_TTL = d._ttl.presence_s;
+      }
+
+      /* The server stamps ui.html's mtime into every payload. When it
+         moves, the page in front of the user is stale: an open tab would
+         otherwise keep running whatever it loaded hours ago. */
+      if (d._ui !== undefined && d._ui !== null) {
+        if (S.uiStamp === null) S.uiStamp = d._ui;
+        else if (String(d._ui) !== String(S.uiStamp)) { location.reload(); return; }
+      }
+
+      S.tickets  = (d.tickets || []).map(flatten);
+      S.notes    = (d.notes || []).slice();
+      /* The per-type vocabulary comes from the server so there is exactly one
+         definition of what each step is called. Dropping it here silently would
+         make every ticket fall back to bug wording, which is how a feature
+         request ends up being asked for its "root cause". */
+      S.types = d.types || S.types || {};
+      S.projects = (d.projects || []).map(function(p){
+        var q = {}, k;
+        for (k in p) if (Object.prototype.hasOwnProperty.call(p, k)) q[k] = p[k];
+        q.areas = asList(p.areas);
+        q.qa_kinds = normQaKinds(p);
+        q.deploy_kinds = normDeployKinds(p);
+        return q;
+      });
+      S.presence = readPresence(d);
+
+      /* The board owner's name. Everything not written under this name is a
+         session's, which is what decides whether a note chimes and whether a
+         comment is drawn as theirs or ours. */
+      var cfg = d._config || {};
+      if (cfg.human) S.me = String(cfg.human);
+      if (cfg.board_title) S.title = String(cfg.board_title);
+
+      /* Chime for AI-written discussion notes that arrived since the last
+         poll. Never on first load, or a page opened after lunch would
+         play a chime for every note of the morning. */
+      var top = S.maxNid;
+      S.notes.forEach(function(n){
+        var nid = Number(n.nid || 0);
+        if (nid > top) top = nid;
+        if (S.loaded && nid > S.maxNid && isDiscussion(n) && aiAuthored(n)) chime();
+      });
+      S.maxNid = top;
+      S.loaded = true;
+
+      render();
+    })
+    .catch(function(e){
+      $("conn").textContent = "offline";
+      $("conn").className = "bad";
+    });
+}
+
+/* ------------------------------------------------------------------ *
+ * Header, project tabs, filter tabs
+ * ------------------------------------------------------------------ */
+function renderProjectTabs(){
+  var html = "";
+  var all = scopedAll();
+  html += tabBtn("proj", "", "all", all.filter(function(t){ return openish(t); }).length);
+  visibleProjects().forEach(function(p){
+    var n = S.tickets.filter(function(t){ return t.project === p.key && openish(t); }).length;
+    html += tabBtn("proj", p.key, p.key, n);
+  });
+  var el = $("projtabs");
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+function scopedAll(){
+  return S.tickets.filter(function(t){
+    var p = projectOf(t.project);
+    return !p || (!p.hidden && !p.archived);
+  });
+}
+/* "open" for a tab count means anything not finished and not parked away. */
+function openish(t){ return t.status !== "closed" && t.status !== "shelved"; }
+
+function tabBtn(kind, value, label, count){
+  var on = (kind === "proj" ? S.project === value : S.filter === value);
+  return '<button data-tab="' + kind + '" data-v="' + esc(value) + '"' + (on ? ' class="on"' : "") + ">" +
+    esc(label) + (count === null || count === undefined ? "" : '<span class="n">' + count + "</span>") + "</button>";
+}
+
+function parkedTabs(){
+  /* A parked kind only earns a tab once something is actually sitting in
+     it; otherwise every project shows tabs for states it never uses. */
+  var seen = {}, out = [];
+  scoped().forEach(function(t){
+    var b = bucket(t);
+    if (b.indexOf("parked:") !== 0) return;
+    var name = b.slice(7);
+    if (seen[name]) { seen[name].n++; return; }
+    var k = qaKindOf(t);
+    seen[name] = {name: name, label: (k && k.tab) || name, n: 1};
+    out.push(seen[name]);
+  });
+  return out;
+}
+
+function queueLabel(){
+  var q = scoped().filter(function(t){ return bucket(t) === "queued"; });
+  if (!q.length) return "queued";
+  var orphan = q.filter(function(t){ return !hasRunner(t.project); }).length;
+  if (!orphan) return "queued";
+  /* Saying "queued" for work nothing will collect is the one lie this
+     board must not tell: it is the difference between waiting and stuck. */
+  if (orphan === q.length) return "queued, nothing running";
+  return "queued, " + orphan + " not picked up";
+}
+
+function renderFilterTabs(){
+  var b = {}, list = scoped();
+  list.forEach(function(t){ var k = bucket(t); b[k] = (b[k] || 0) + 1; });
+  var html = "";
+  html += tabBtn("filter", "review",  "needs review", b.review || 0);
+  html += tabBtn("filter", "working", "in progress",  b.working || 0);
+  html += tabBtn("filter", "queued",  queueLabel(),   b.queued || 0);
+  html += tabBtn("filter", "done",    "done",         b.done || 0);
+  html += tabBtn("filter", "shelved", "shelved",      b.shelved || 0);
+  parkedTabs().forEach(function(k){
+    html += tabBtn("filter", "parked:" + k.name, k.label, k.n);
+  });
+  html += tabBtn("filter", "all", "all", list.length);
+  var el = $("filtertabs");
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+
+function renderViewTabs(){
+  var views = [["board","board"],["discussion","discussion"],["knowledge","knowledge"],["settings","settings"]];
+  var unread = S.notes.filter(discussionInScope).length;
+  var html = views.map(function(v){
+    var on = S.view === v[0];
+    var n = (v[0] === "discussion" && unread) ? '<span class="n">' + unread + "</span>" : "";
+    return '<button data-view="' + v[0] + '"' + (on ? ' class="on"' : "") + ">" + esc(v[1]) + n + "</button>";
+  }).join("");
+  var el = $("viewtabs");
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+/* The badge counts how much discussion exists, not how much is unread:
+   the board keeps no per-reader state, and inventing one in localStorage
+   would disagree with itself the moment the board is opened in a second
+   browser or on a phone. */
+function discussionInScope(n){ return isDiscussion(n) && (!S.project || n.project === S.project); }
+
+/* ------------------------------------------------------------------ *
+ * Ticket list
+ * ------------------------------------------------------------------ */
+function statusBadge(t){
+  var cls = "b";
+  if (t.status === "closed") cls += " ok";
+  else if (REVIEW_STATUSES.indexOf(t.status) >= 0) cls += " warn";
+  else if (QUEUE_STATUSES.indexOf(t.status) >= 0) cls += " accent";
+  return '<span class="' + cls + '">' + esc(t.status) + "</span>";
+}
+function deployBadge(t){
+  /* Research tickets ship nothing, so a deploy state is a field nobody can answer
+     honestly. Hidden rather than shown blank. */
+  if (!t.deploy || lane(t).deploy === false) return "";
+  var kinds = normDeployKinds(projectOf(t.project));
+  var tone = "none";
+  for (var i = 0; i < kinds.length; i++) if (kinds[i].name === t.deploy) tone = kinds[i].tone;
+  var cls = tone === "done" ? "b ok" : tone === "doing" ? "b warn" : "b";
+  return '<span class="' + cls + '">' + esc(t.deploy) + "</span>";
+}
+function sevBadge(t){
+  var s = t.sev || "med";
+  return '<span class="b sev-' + esc(s) + '">' + esc(s) + "</span>";
+}
+
+function filtered(){
+  var list = scoped();
+  if (S.filter === "all") return sortList(list);
+  return sortList(list.filter(function(t){ return bucket(t) === S.filter; }));
+}
+function sortList(list){
+  return list.slice().sort(function(a, b){
+    /* Live work first, then whatever the server ordered by, newest last
+       change on top within a bucket. */
+    var aw = workingFresh(a) ? 1 : 0, bw = workingFresh(b) ? 1 : 0;
+    if (aw !== bw) return bw - aw;
+    var ao = typeof a.ord === "number" ? a.ord : 0;
+    var bo = typeof b.ord === "number" ? b.ord : 0;
+    if (ao !== bo) return bo - ao;
+    return String(b.id).localeCompare(String(a.id), "en", {numeric: true});
+  });
+}
+
+function commentsFor(id){
+  return S.notes.filter(function(n){ return n.ref === id; });
+}
+
+function renderList(){
+  var list = filtered();
+  var html = "";
+  if (!list.length) {
+    html = '<div class="empty">Nothing in this tab.</div>';
+  } else {
+    html = list.map(function(t){
+      var live = workingFresh(t), stalled = workingStalled(t);
+      var nc = commentsFor(t.id).length;
+      return '<button class="row' + (t.id === S.sel ? " on" : "") + '" data-id="' + esc(t.id) + '">' +
+        '<div class="top">' +
+          '<span class="tid">' + esc(t.id) + "</span>" +
+          '<span class="b type-' + esc(t.type || "bug") + '">' +
+            esc(lane(t).label || "Bug") + "</span>" +
+          sevBadge(t) +
+          (live ? '<span class="b ok"><span class="dot live"></span>working</span>' : "") +
+          (stalled ? '<span class="b bad">stalled</span>' : "") +
+        "</div>" +
+        '<div class="ttl' + (t.title_auto ? " auto" : "") + '">' + esc(t.title || "(no title)") + "</div>" +
+        (t.body ? '<div class="snip">' + esc(snippet(t.body, 120)) + "</div>" : "") +
+        '<div class="bot">' +
+          statusBadge(t) +
+          (t.area ? '<span class="b">' + esc(t.area) + "</span>" : "") +
+          deployBadge(t) +
+          (t.qa_by ? '<span class="b">' + esc(t.qa_by) + "</span>" : "") +
+          (nc ? '<span class="b">' + nc + " repl" + (nc > 1 ? "ies" : "y") + "</span>" : "") +
+          (!S.project ? '<span class="b">' + esc(t.project || "") + "</span>" : "") +
+          '<span class="tid" style="margin-left:auto">' + esc(ago(t.created)) + "</span>" +
+        "</div>" +
+      "</button>";
+    }).join("");
+  }
+  if (html === S.lastList) return;
+  var box = $("list");
+  var keep = box.scrollTop;          /* a repaint must not yank the list back to the top */
+  box.innerHTML = html;
+  box.scrollTop = keep;
+  S.lastList = html;
+}
+
+/* ------------------------------------------------------------------ *
+ * Ticket detail
+ * ------------------------------------------------------------------ */
+function selected(){
+  if (!S.sel) return null;
+  for (var i = 0; i < S.tickets.length; i++) if (S.tickets[i].id === S.sel) return S.tickets[i];
+  return null;
+}
+
+function section(title, body, cls){
+  return '<div class="sec ' + (cls || "") + '"><h3>' + esc(title) + "</h3>" + body + "</div>";
+}
+function proseOr(text, missing){
+  return text ? '<div class="prose">' + md(text) + "</div>"
+              : '<div class="hint">' + esc(missing) + "</div>";
+}
+
+function actionBar(t){
+  var out = [];
+  function b(cls, action, label, run){
+    out.push('<button class="' + cls + '" data-act="' + action + '">' + (run ? RUN : INF) + esc(label) + "</button>");
+  }
+  if (t.status === "cause-review") {
+    var g1 = lane(t).gate.cause || "the cause";
+    b("btn-run", "approve_cause",  "approve " + g1, true);
+    b("btn-run", "reject_cause",   "reject " + g1, true);
+  } else if (t.status === "solution-review") {
+    var g2 = lane(t).gate.solution || "the solution";
+    b("btn-run", "approve_solution", "approve " + g2, true);
+    b("btn-run", "reject_solution",  "reject " + g2, true);
+  } else if (t.status === "fixed") {
+    b("", "qa_pass", "QA passed, close it", false);
+    b("btn-run", "qa_fail", "QA failed, send it back", true);
+  } else if (t.status === "closed") {
+    b("btn-run", "reopen", "reopen", true);
+  } else if (t.status === "shelved") {
+    b("btn-run", "unshelve", "unshelve", true);
+  }
+  if (QUEUE_STATUSES.indexOf(t.status) >= 0) b("btn-run", "poke", "poke the queue", true);
+  b("btn-run", "edit_open", "edit", true);
+  if (t.status !== "shelved" && t.status !== "closed") b("", "shelve", "shelve", false);
+  if (t.status !== "closed") b("", "close", "close without a fix", false);
+  b("btn-danger", "delete", "delete", false);
+  return '<div class="actions">' + out.join("") + "</div>";
+}
+
+function roundsHtml(t){
+  var rounds = Array.isArray(t.rounds) ? t.rounds : [];
+  if (!rounds.length) return "";
+  return rounds.map(function(r, i){
+    var log = Array.isArray(r.log) ? r.log : [];
+    var notes = Array.isArray(r.notes) ? r.notes : [];
+    return "<details><summary>round " + (i + 1) + " (sent back after QA)</summary>" +
+      (r.cause    ? section("cause",    '<div class="prose">' + md(r.cause) + "</div>") : "") +
+      (r.solution ? section("solution", '<div class="prose">' + md(r.solution) + "</div>") : "") +
+      (r.fix      ? section("what shipped", '<div class="prose">' + md(r.fix) + "</div>") : "") +
+      (r.deploy   ? section("deploy",   '<span class="b">' + esc(r.deploy) + "</span>") : "") +
+      (log.length ? section("timeline", logHtml(log)) : "") +
+      (notes.length ? section("notes", notes.map(function(n){
+          return '<div class="cmt"><div class="who"><b>' + esc(n.who || "") + "</b> " + esc(shortWhen(n.t)) +
+                 '</div><div class="prose">' + md(n.text) + "</div></div>";
+        }).join("")) : "") +
+    "</details>";
+  }).join("");
+}
+
+function logHtml(log){
+  if (!Array.isArray(log) || !log.length) return '<div class="hint">nothing yet</div>';
+  return '<ul class="log">' + log.map(function(e){
+    return "<li><span class='t'>" + esc(shortWhen(e.t)) + "</span>" +
+           "<span class='w'>" + esc(e.who || "") + "</span>" +
+           "<span class='x'>" + esc(e.what || "") + "</span></li>";
+  }).join("") + "</ul>";
+}
+
+function detailHtml(t){
+  var p = projectOf(t.project);
+  var age = workingAge(t);
+  var h = "";
+
+  h += '<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">' +
+       '<span class="tid mono">' + esc(t.id) + "</span>" + statusBadge(t) + sevBadge(t) +
+       (t.area ? '<span class="b">' + esc(t.area) + "</span>" : "") +
+       deployBadge(t) +
+       '<span class="spacer"></span><span class="tid">' + esc(ago(t.created)) + "</span></div>";
+
+  if (S.editing === t.id) {
+    h += '<div class="sec">' +
+      '<div class="field"><label for="ed_title">Title</label>' +
+        '<input type="text" id="ed_title" autocomplete="off" value="' + esc(t.title || "") + '"></div>' +
+      '<div class="field"><label for="ed_body">Body</label>' +
+        '<textarea id="ed_body" style="min-height:160px">' + esc(t.body || "") + "</textarea></div>" +
+      '<div class="grid2"><div class="field"><label for="ed_area">Area</label>' +
+        '<input type="text" id="ed_area" list="areaList" autocomplete="off" value="' + esc(t.area || "") + '"></div>' +
+      '<div class="field"><label for="ed_sev">Severity</label><select id="ed_sev">' +
+        ["high","med","low"].map(function(s){
+          return '<option value="' + s + '"' + ((t.sev || "med") === s ? " selected" : "") + ">" + s + "</option>";
+        }).join("") + "</select></div></div>" +
+      '<div class="actions" style="margin-bottom:0">' +
+        '<button class="btn-run" data-act="edit_save">' + RUN + 'save</button>' +
+        '<button class="btn-ghost" data-act="edit_cancel">cancel</button>' +
+      "</div>" +
+      '<p class="hint">Editing wakes the AI: it re-reads the ticket. Saving a title you typed yourself also stops the board from deriving one.</p>' +
+    "</div>";
+  } else {
+    h += "<h2 style='margin-top:8px'>" + esc(t.title || "(no title)") + "</h2>";
+    if (t.title_auto) {
+      h += '<p class="hint">This title was derived from the body. Edit it to make it yours.</p>';
+    }
+  }
+
+  /* Live / stalled banners come before the content: they change what the
+     reader should do with everything below. */
+  if (workingFresh(t)) {
+    h += '<div class="notice ok"><span class="dot live"></span> a session is working on this right now (' +
+         mins(age) + " min in)</div>";
+  } else if (workingStalled(t)) {
+    var limit = (p && p.stage_timeout_min) || 45;
+    h += '<div class="notice warn">A session marked this in progress ' + mins(age) +
+         " min ago and never posted a result. It has most likely stopped" +
+         (mins(age) > limit ? " (past this project's " + limit + " min stage timeout)" : "") +
+         ". Poke the queue to have it picked up again.</div>";
+  } else if (QUEUE_STATUSES.indexOf(t.status) >= 0) {
+    var stage = stageNoun(t) || "the next stage";
+    if (hasRunner(t.project)) {
+      h += '<div class="notice info">' + esc(stage) + ".</div>";
+    } else {
+      /* The honest version. Auto-run off and nobody present means this
+         sits here until a session is started by hand. */
+      h += '<div class="notice warn">' + esc(stage) +
+           " - but auto-run is off for this project and no session is present." +
+           " Nothing will pick it up until you start one.</div>";
+    }
+  } else if (t.status === "cause-review") {
+    h += '<div class="notice info">Waiting on you: read ' + esc(lane(t).gate.cause || "the cause") + ' and approve or reject it. Automation cannot pass this gate.</div>';
+  } else if (t.status === "solution-review") {
+    h += '<div class="notice info">Waiting on you: approve the plan before anything is changed.</div>';
+  } else if (t.status === "fixed") {
+    var k = qaKindOf(t);
+    if (k && k.parked) {
+      h += '<div class="notice warn">Fixed and parked as <b>' + esc(k.name) +
+           "</b> &mdash; it is waiting on something outside this machine, so it stays out of your review queue.</div>";
+    } else if (k && k.name === "verified-myself") {
+      h += '<div class="notice ok">The session verified this itself. Close it if you agree.</div>';
+    } else {
+      h += '<div class="notice info">Fixed. Your turn to check it' + (k ? " (" + esc(k.name) + ")" : "") + ".</div>";
+    }
+  }
+
+  h += actionBar(t);
+
+  h += section("report", proseOr(t.body, "no body"));
+  h += section(fieldWord(t, "cause"), proseOr(t.cause, "no " + fieldWord(t, "cause").toLowerCase() + " yet"), t.cause ? "" : "empty-sec");
+  if (t.status === "cause-review" && t.solution) {
+    h += '<p class="hint">A solution is already written from an earlier round, so approving the cause will take this straight to your solution gate.</p>';
+  }
+  h += section(fieldWord(t, "solution"), proseOr(t.solution, "waiting on the previous step"), t.solution ? "" : "empty-sec");
+  h += section(fieldWord(t, "fix"), proseOr(t.fix, "waiting on the previous step"), t.fix ? "" : "empty-sec");
+
+  if (t.qa || t.qa_self || t.qa_by) {
+    h += section("QA",
+      (t.qa_by ? '<div class="meta"><span class="b">' + esc(t.qa_by) + "</span>" +
+                 (t.qa_self ? '<span class="b ok">self-checked</span>' : "") + "</div>" : "") +
+      proseOr(t.qa, "no QA note"));
+  }
+
+  h += roundsHtml(t);
+  h += section("timeline", logHtml(t.log));
+
+  /* Comments. The box lives inside the detail pane, which is why the
+     pane freezes while it has text in it. */
+  var cs = commentsFor(t.id);
+  h += section("discussion",
+    (cs.length ? cs.map(function(n){
+      var ai = S.me ? String(n.who || "") !== S.me : false;
+      return '<div class="cmt' + (ai ? " ai" : "") + '"><div class="who"><b>' + esc(n.who || "") + "</b> " +
+        esc(shortWhen(n.t)) + '</div><div class="prose">' + md(n.text) + "</div></div>";
+    }).join("") : '<div class="hint">nothing said yet</div>') +
+    '<div style="margin-top:8px"><textarea id="comment" placeholder="Reply, or paste an image..."></textarea>' +
+    '<div class="actions" style="margin-bottom:0">' +
+      '<button class="btn-run" data-act="reply">' + RUN + "send</button>" +
+      '<span class="hint">wakes the session working on this ticket</span>' +
+    "</div></div>");
+
+  return h;
+}
+
+/* Stash whatever is in the comment box so it survives a deliberate
+   switch to another ticket. Coming back restores it. */
+function stashDraft(){
+  var c = $("comment");
+  if (!c || !S.sel) return;
+  if (c.value.trim()) S.drafts[S.sel] = c.value;
+  else delete S.drafts[S.sel];
+}
+
+/* `force` is for navigation the user asked for outright - picking a
+   different ticket, closing a dialog. A poll never forces: it must not
+   overwrite text that is being typed. */
+function renderDetail(force){
+  if (!force && composing()) return;
+  var t = selected();
+  var html;
+  if (!t) {
+    html = '<div class="empty">Pick a ticket on the left.' +
+      (S.tickets.length ? "" : "<br><br>Nothing here yet. File the first one with the button in the header.") + "</div>";
+  } else {
+    html = detailHtml(t);
+  }
+  if (html === S.lastDetail) return;
+  $("detail").innerHTML = html;
+  S.lastDetail = html;
+  bindDetail();
+}
+
+function bindDetail(){
+  var c = $("comment");
+  if (c) {
+    attachImageDrop(c);
+    if (S.sel && S.drafts[S.sel]) c.value = S.drafts[S.sel];
+  }
+  var b = $("ed_body");
+  if (b) attachImageDrop(b);
+}
+
+/* ------------------------------------------------------------------ *
+ * Discussion view
+ * ------------------------------------------------------------------ */
+function renderDiscussion(){
+  var notes = S.notes.filter(function(n){
+    if (!isDiscussion(n)) return false;
+    return !S.project || n.project === S.project;
+  }).slice().sort(function(a, b){ return Number(b.nid || 0) - Number(a.nid || 0); });
+
+  $("noteScope").textContent = S.project
+    ? "posting to " + S.project
+    : (visibleProjects().length ? "posting to " + (visibleProjects()[0] || {}).key + " (pick a project tab to change)" : "no project yet");
+
+  var html = notes.length
+    ? notes.map(function(n){
+        var ai = S.me ? String(n.who || "") !== S.me : false;
+        return '<div class="cmt' + (ai ? " ai" : "") + '"><div class="who"><b>' + esc(n.who || "") + "</b> " +
+          esc(shortWhen(n.t)) + (n.project ? " &middot; " + esc(n.project) : "") +
+          '</div><div class="prose">' + md(n.text) + "</div></div>";
+      }).join("")
+    : '<div class="empty">No notes yet.</div>';
+  var box = $("notesList");
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+/* ------------------------------------------------------------------ *
+ * Knowledge view
+ * ------------------------------------------------------------------ */
+function loadKnowledge(force){
+  var key = S.project || (visibleProjects()[0] || {}).key || "";
+  if (!force && S.kProject === key && S.kDirty) return;   /* never clobber unsaved text */
+  S.kProject = key;
+  $("kState").textContent = "loading";
+  api("/api/knowledge" + (key ? "?project=" + encodeURIComponent(key) : ""))
+    .then(function(d){
+      var text = (d && (d.md || d.text)) || "";
+      $("kBox").value = text;
+      S.kDirty = false;
+      $("kState").textContent = "";
+      $("kMeta").textContent = key
+        ? (key + (d && d.synced_at ? " · synced " + ago(d.synced_at) : " · never synced") +
+           (d && d.path ? " · " + d.path : ""))
+        : "pick a project";
+    })
+    .catch(function(e){
+      $("kBox").value = "";
+      $("kState").textContent = "could not load";
+      $("kMeta").textContent = key || "";
+    });
+}
+function saveKnowledge(){
+  var key = S.kProject;
+  if (!key) { toast("pick a project first", true); return; }
+  $("kState").textContent = "saving";
+  api("/api/knowledge", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({project: key, md: $("kBox").value})
+  }).then(function(){
+    S.kDirty = false;
+    $("kState").textContent = "saved";
+    setTimeout(function(){ if ($("kState").textContent === "saved") $("kState").textContent = ""; }, 2000);
+  }).catch(function(e){ $("kState").textContent = ""; fail(e); });
+}
+
+/* ------------------------------------------------------------------ *
+ * Settings view
+ * ------------------------------------------------------------------ */
+function renderSettings(){
+  var html = S.projects.map(function(p){
+    var n = S.tickets.filter(function(t){ return t.project === p.key; }).length;
+    var flags = [];
+    if (p.auto_run) flags.push("auto-run");
+    if (p.hidden) flags.push("hidden");
+    if (p.archived) flags.push("archived");
+    if (!p.auto_run && !sessionsFor(p.key).length) flags.push("no runner");
+    return '<button data-pedit="' + esc(p.key) + '"' + (S.pEditKey === p.key ? ' class="on"' : "") + ">" +
+      "<b>" + esc(p.key) + "</b> " + esc(p.name || "") +
+      '<div class="hint">' + n + " tickets" + (flags.length ? " · " + esc(flags.join(", ")) : "") + "</div>" +
+    "</button>";
+  }).join("");
+  if (!S.projects.length) html = '<div class="empty">No projects yet. Create one to start.</div>';
+  var box = $("plist");
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+function vocabQaRow(k){
+  var reserved = k.name === "verified-myself";
+  return '<div class="vocab-row" data-qarow>' +
+    '<input type="text" data-f="name" value="' + esc(k.name) + '" placeholder="name" autocomplete="off">' +
+    '<input type="text" data-f="tab" value="' + esc(k.tab || k.name) + '" placeholder="tab label" autocomplete="off">' +
+    '<label class="inline"><input type="checkbox" data-f="parked" style="width:auto"' +
+      (k.parked ? " checked" : "") + (reserved ? " disabled" : "") + "> parked</label>" +
+    '<button class="btn-ghost" data-rm title="remove" aria-label="remove">&times;</button>' +
+  "</div>";
+}
+function vocabDeployRow(k){
+  return '<div class="vocab-row" data-deployrow>' +
+    '<input type="text" data-f="name" value="' + esc(k.name) + '" placeholder="name" autocomplete="off">' +
+    '<select data-f="tone">' + ["none","doing","done"].map(function(t){
+      return '<option value="' + t + '"' + (k.tone === t ? " selected" : "") + ">" + t + "</option>";
+    }).join("") + "</select>" +
+    '<button class="btn-ghost" data-rm title="remove" aria-label="remove">&times;</button>' +
+  "</div>";
+}
+
+function openProjectEditor(key){
+  var p = key ? projectOf(key) : null;
+  S.pEditKey = key || null;
+  $("peditWrap").hidden = false;
+  $("peditTitle").textContent = p ? "Edit " + p.key : "New project";
+  $("pKey").value = p ? p.key : "";
+  $("pKey").disabled = !!p;               /* the key is baked into every ticket id */
+  $("pName").value = p ? (p.name || "") : "";
+  $("pPath").value = p ? (p.path || "") : "./data";
+  $("pTimeout").value = p && p.stage_timeout_min ? p.stage_timeout_min : 45;
+  $("pLang").value = p && p.lang ? p.lang : "en";
+  $("pAuto").checked = !!(p && p.auto_run);
+  $("pDefer").checked = p ? !!p.defer_to_interactive : true;
+  $("pHidden").checked = !!(p && p.hidden);
+  $("pArchived").checked = !!(p && p.archived);
+  $("pAreas").value = p ? asList(p.areas).join(", ") : "";
+  $("pNotes").value = p ? (p.notes || "") : "";
+  $("pQa").innerHTML = (p ? normQaKinds(p) : DEFAULT_QA_KINDS).map(vocabQaRow).join("");
+  $("pDeploy").innerHTML = (p ? normDeployKinds(p) : DEFAULT_DEPLOY_KINDS).map(vocabDeployRow).join("");
+  $("pState").textContent = "";
+  renderSettings();
+}
+
+function readVocab(){
+  var qa = [], deploy = [];
+  Array.prototype.forEach.call($("pQa").querySelectorAll("[data-qarow]"), function(row){
+    var name = row.querySelector('[data-f="name"]').value.trim();
+    if (!name) return;
+    var parked = row.querySelector('[data-f="parked"]').checked;
+    /* Enforced here as well as in the checkbox state: a rename can turn
+       any row into the reserved one after the box was ticked. */
+    if (name === "verified-myself") parked = false;
+    qa.push({name: name, tab: row.querySelector('[data-f="tab"]').value.trim() || name, parked: parked});
+  });
+  Array.prototype.forEach.call($("pDeploy").querySelectorAll("[data-deployrow]"), function(row){
+    var name = row.querySelector('[data-f="name"]').value.trim();
+    if (!name) return;
+    deploy.push({name: name, tone: row.querySelector('[data-f="tone"]').value});
+  });
+  return {qa: qa, deploy: deploy};
+}
+
+function saveProject(){
+  var key = $("pKey").value.trim();
+  if (!key) { toast("a project needs a key", true); return; }
+  /* Mirrors the server's rule. Checked here so a bad key is explained in
+     the words the form uses, rather than coming back as a 400. */
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,15}$/.test(key)) {
+    toast("a key starts with a letter, then letters, digits or underscores, up to 16 characters", true);
+    return;
+  }
+  var v = readVocab();
+  var body = {
+    key: key,
+    name: $("pName").value.trim() || key,
+    path: $("pPath").value.trim(),
+    auto_run: $("pAuto").checked ? 1 : 0,
+    notes: $("pNotes").value,
+    stage_timeout_min: parseInt($("pTimeout").value, 10) || 45,
+    archived: $("pArchived").checked ? 1 : 0,
+    hidden: $("pHidden").checked ? 1 : 0,
+    areas: $("pAreas").value.split(",").map(function(s){ return s.trim(); }).filter(Boolean),
+    qa_kinds: v.qa,
+    deploy_kinds: v.deploy,
+    lang: $("pLang").value,
+    defer_to_interactive: $("pDefer").checked ? 1 : 0
+  };
+  $("pState").textContent = "saving";
+  api("/api/projects", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)
+  }).then(function(){
+    $("pState").textContent = "saved";
+    return poll();
+  }).then(function(){
+    openProjectEditor(key);
+    $("pState").textContent = "saved";
+  }).catch(function(e){ $("pState").textContent = ""; fail(e); });
+}
+
+/* ------------------------------------------------------------------ *
+ * Image upload
+ *
+ * The endpoint takes the raw bytes with the file's own content type, not
+ * a multipart body, so the file object goes straight into fetch.
+ * ------------------------------------------------------------------ */
+var OK_MIME = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+var MAX_BYTES = 20 * 1024 * 1024;
+
+function uploadImage(file){
+  if (OK_MIME.indexOf(file.type) < 0) {
+    return Promise.reject(new Error("only PNG, JPEG, GIF and WebP images are accepted"));
+  }
+  if (file.size > MAX_BYTES) {
+    /* Checked here as well as on the server so a 20 MB screenshot fails
+       instantly instead of after the upload finishes. */
+    return Promise.reject(new Error("image is larger than 20 MB"));
+  }
+  return api("/api/upload", {method: "POST", headers: {"Content-Type": file.type}, body: file})
+    .then(function(d){
+      var url = (d && (d.url || (d.name && "/img/" + d.name))) || "";
+      if (!url) throw new Error("upload did not return a location");
+      return url;
+    });
+}
+
+function insertAtCursor(ta, text){
+  var s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
+  ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+  var p = s + text.length;
+  ta.selectionStart = ta.selectionEnd = p;
+  ta.focus();
+}
+
+function takeFiles(ta, files){
+  var list = Array.prototype.slice.call(files).filter(function(f){ return f && f.type.indexOf("image/") === 0; });
+  if (!list.length) return;
+  insertAtCursor(ta, "(uploading...)");
+  var mark = "(uploading...)";
+  Promise.all(list.map(uploadImage))
+    .then(function(urls){
+      var text = urls.map(function(u){ return "![image](" + u + ")"; }).join("\n") + "\n";
+      ta.value = ta.value.replace(mark, text);
+    })
+    .catch(function(e){
+      ta.value = ta.value.replace(mark, "");
+      fail(e);
+    });
+}
+
+function attachImageDrop(ta){
+  if (ta._imgBound) return;
+  ta._imgBound = true;
+  ta.addEventListener("paste", function(ev){
+    var items = ev.clipboardData && ev.clipboardData.items;
+    if (!items) return;
+    var files = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === "file") { var f = items[i].getAsFile(); if (f) files.push(f); }
+    }
+    if (files.length) { ev.preventDefault(); takeFiles(ta, files); }
+  });
+  ta.addEventListener("dragover", function(ev){ ev.preventDefault(); ta.classList.add("dropzone"); });
+  ta.addEventListener("dragleave", function(){ ta.classList.remove("dropzone"); });
+  ta.addEventListener("drop", function(ev){
+    ta.classList.remove("dropzone");
+    if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+      ev.preventDefault();
+      takeFiles(ta, ev.dataTransfer.files);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * New ticket form
+ * ------------------------------------------------------------------ */
+function openNew(){
+  var sel = $("nt_project");
+  var keys = visibleProjects().map(function(p){ return p.key; });
+  if (!keys.length) { toast("create a project first, in settings", true); showView("settings"); return; }
+  sel.innerHTML = keys.map(function(k){
+    return '<option value="' + esc(k) + '"' + (k === S.project ? " selected" : "") + ">" + esc(k) + "</option>";
+  }).join("");
+  if (!S.project) sel.value = keys[0];
+
+  $("nt_title").value = "";
+  $("nt_body").value = "";
+  $("nt_area").value = "";
+  $("nt_sev").value = "med";
+  /* The type is asked for first because it decides what every later step is
+     called. Filing a feature request and then being asked for its "root cause"
+     is the confusion this removes. */
+  var tsel = $("nt_type"), tKeys = Object.keys(S.types || {});
+  if (!tKeys.length) tKeys = ["bug"];
+  tsel.innerHTML = tKeys.map(function(k){
+    var d = (S.types || {})[k] || {};
+    return '<option value="' + esc(k) + '">' + esc(d.label || k) + "</option>";
+  }).join("");
+  tsel.value = tKeys[0];
+  updateTypeHint();
+  $("ntState").textContent = "";
+  refreshAreaList(sel.value);
+
+  /* Browsers remember what was typed into a field by its NAME, and they
+     ignore autocomplete="off" often enough that the dropdown of old
+     values keeps coming back. A fresh random name each time the form
+     opens gives the browser nothing to match against. */
+  var salt = Math.random().toString(36).slice(2, 10);
+  ["title", "body", "area", "sev", "project", "type"].forEach(function(f){
+    var n = $("nt_" + f);
+    if (n) n.name = f + "_" + salt;
+  });
+
+  $("nt_type").onchange = updateTypeHint;
+  $("newForm").hidden = false;
+  attachImageDrop($("nt_body"));
+  setTimeout(function(){ $("nt_body").focus(); }, 30);
+}
+
+function updateTypeHint(){
+  var k = $("nt_type").value;
+  var d = (S.types || {})[k] || {};
+  var st = d.stage || {};
+  var steps = [st.cause, st.solution, st.fix].filter(Boolean).join("  ->  ");
+  $("nt_typeHint").textContent =
+    (d.hint || "") + (steps ? "   Steps: " + steps : "");
+}
+
+function refreshAreaList(key){
+  var p = projectOf(key);
+  var areas = p ? asList(p.areas) : [];
+  $("areaList").innerHTML = areas.map(function(a){ return '<option value="' + esc(a) + '">'; }).join("");
+}
+
+function submitNew(){
+  var body = $("nt_body").value.trim();
+  var title = $("nt_title").value.trim();
+  if (!body && !title) { toast("say something about it first", true); return; }
+  var payload = {
+    project: $("nt_project").value,
+    body: body,
+    area: $("nt_area").value.trim(),
+    sev: $("nt_sev").value,
+    type: $("nt_type").value
+  };
+  /* Title is left out entirely when empty, rather than sent as "": the
+     board derives a provisional one and flags it, and an empty string
+     would look like a deliberate blank title. */
+  if (title) payload.title = title;
+  $("ntState").textContent = "filing";
+  act("create", payload).then(function(t){
+    $("newForm").hidden = true;
+    $("ntState").textContent = "";
+    var f = flatten(t);
+    if (f && f.id) { S.sel = f.id; S.pane = "detail"; }
+    S.filter = "queued";
+    return poll();
+  }).catch(function(e){ $("ntState").textContent = ""; fail(e); });
+}
+
+/* ------------------------------------------------------------------ *
+ * Reason modal (rejections, QA failures, deletions)
+ * ------------------------------------------------------------------ */
+function askReason(title, hint, placeholder, required, cb){
+  $("modalTitle").textContent = title;
+  $("modalHint").innerHTML = hint;
+  $("modalText").value = "";
+  $("modalText").placeholder = placeholder || "";
+  $("modalText").hidden = (placeholder === null);
+  $("modal").hidden = false;
+  S.modalCb = function(text){
+    if (required && !text.trim()) { toast("a reason is needed here", true); return false; }
+    cb(text.trim());
+    return true;
+  };
+  setTimeout(function(){ if (!$("modalText").hidden) $("modalText").focus(); }, 30);
+}
+function closeModal(){
+  $("modal").hidden = true;
+  S.modalCb = null;
+  renderDetail();
+}
+
+/* ------------------------------------------------------------------ *
+ * Ticket actions
+ * ------------------------------------------------------------------ */
+function runAction(name){
+  var t = selected();
+  if (!t) return;
+  var id = t.id;
+
+  if (name === "edit_open") { S.editing = id; S.lastDetail = ""; renderDetail(); return; }
+  if (name === "edit_cancel") { S.editing = null; S.lastDetail = ""; renderDetail(); return; }
+
+  if (name === "edit_save") {
+    var payload = {
+      id: id,
+      title: $("ed_title").value.trim(),
+      body: $("ed_body").value,
+      area: $("ed_area").value.trim(),
+      sev: $("ed_sev").value
+    };
+    S.editing = null;
+    send("edit", payload);
+    return;
+  }
+
+  if (name === "reply") {
+    var c = $("comment");
+    var text = c.value.trim();
+    if (!text) { toast("nothing to send", true); return; }
+    c.value = "";
+    delete S.drafts[id];
+    /* A note pinned to the ticket rather than the lighter `comment` action.
+       Both wake the session, but only a note becomes part of the ticket's
+       readable thread and survives into rounds[] when QA sends the work
+       back; a comment is a single line on the timeline that a round reset
+       would carry away with the rest of the log. */
+    send("note", {ref: id, text: text});
+    return;
+  }
+
+  if (name === "reject_cause" || name === "reject_solution") {
+    var what = name === "reject_cause" ? "cause" : "solution";
+    askReason("Reject the " + what,
+      "The session reads this and starts over on the " + what + ". Say what is wrong with it.",
+      "what it got wrong", true, function(text){
+        send(name, {id: id, text: text});
+      });
+    return;
+  }
+
+  if (name === "qa_fail") {
+    askReason("QA failed",
+      "This files the current cause, solution, fix and timeline as a finished round, clears them, " +
+      "and sends the ticket back to the start. The round stays readable in the history.",
+      "what still does not work", true, function(text){
+        send("qa_fail", {id: id, text: text});
+      });
+    return;
+  }
+
+  if (name === "qa_pass") {
+    askReason("QA passed",
+      "This closes the ticket. Nothing else needs to be clicked afterwards.",
+      "anything worth recording (optional)", false, function(text){
+        send("qa_pass", text ? {id: id, text: text} : {id: id});
+      });
+    return;
+  }
+
+  if (name === "close") {
+    askReason("Close without a fix",
+      "The board records that this one was closed without being fixed, so a later count of what was " +
+      "actually fixed stays honest.",
+      "why it is being dropped (optional)", false, function(text){
+        send("close", text ? {id: id, text: text} : {id: id});
+      });
+    return;
+  }
+
+  if (name === "delete") {
+    askReason("Delete " + id + " for good",
+      "Deletion is permanent: no tombstone is kept and the id is never handed out again. " +
+      "Shelving is the reversible option.",
+      null, false, function(){
+        send("delete", {id: id});
+      });
+    return;
+  }
+
+  if (name === "approve_cause" && t.solution) {
+    /* Worth confirming: with a solution already on the ticket this jumps
+       a gate, and the reader should not be surprised by where it lands. */
+    askReason("Approve the cause",
+      "A solution is already written on this ticket, so approving the cause sends it straight to the " +
+      "solution gate rather than back to the queue.",
+      null, false, function(){ send("approve_cause", {id: id}); });
+    return;
+  }
+
+  send(name, {id: id});
+}
+
+function send(action, payload){
+  act(action, payload)
+    .then(function(res){
+      if (action === "delete") { S.sel = null; S.pane = "list"; }
+      S.lastDetail = "";
+      return poll();
+    })
+    .catch(fail);
+}
+
+/* ------------------------------------------------------------------ *
+ * Views
+ * ------------------------------------------------------------------ */
+function showView(v){
+  S.view = v;
+  $("boardView").hidden = v !== "board";
+  $("discussionView").hidden = v !== "discussion";
+  $("knowledgeView").hidden = v !== "knowledge";
+  $("settingsView").hidden = v !== "settings";
+  $("legend").hidden = (v === "settings" || v === "knowledge");
+  if (v === "knowledge") loadKnowledge(false);
+  if (v === "settings" && !S.pEditKey && S.projects.length) openProjectEditor(S.project || S.projects[0].key);
+  render();
+}
+
+function render(){
+  renderProjectTabs();
+  renderViewTabs();
+  document.body.classList.toggle("pane-detail", S.pane === "detail");
+  if (S.view === "board") {
+    renderFilterTabs();
+    renderList();
+    renderDetail();
+  } else if (S.view === "discussion") {
+    renderDiscussion();
+  } else if (S.view === "settings") {
+    renderSettings();
+  }
+  $("whoami").textContent = S.me ? ("signed as " + S.me) : "local board";
+  if (S.title && $("boardTitle").textContent !== S.title) {
+    $("boardTitle").textContent = S.title;
+    document.title = S.title;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Events
+ * ------------------------------------------------------------------ */
+document.addEventListener("click", function(ev){
+  var el = ev.target;
+  /* Walk up: every control here is a button that may contain spans. */
+  var btn = el.closest ? el.closest("button") : null;
+
+  if (el.tagName === "IMG" && el.classList.contains("mdimg")) {
+    $("lightboxImg").src = el.src;
+    $("lightbox").hidden = false;
+    return;
+  }
+  if (el.id === "lightbox" || el.id === "lightboxImg") { $("lightbox").hidden = true; return; }
+
+  if (!btn) return;
+
+  if (btn.dataset.tab === "proj") {
+    S.project = btn.dataset.v;
+    S.lastList = ""; S.lastDetail = "";
+    if (S.view === "knowledge") loadKnowledge(true);
+    render();
+    return;
+  }
+  if (btn.dataset.tab === "filter") {
+    S.filter = btn.dataset.v;
+    S.lastList = "";
+    render();
+    return;
+  }
+  if (btn.dataset.view) { showView(btn.dataset.view); return; }
+
+  var row = btn.classList.contains("row") ? btn : null;
+  if (row) {
+    stashDraft();
+    S.sel = row.dataset.id;
+    S.editing = null;
+    S.pane = "detail";
+    S.lastList = ""; S.lastDetail = "";
+    renderProjectTabs(); renderFilterTabs(); renderList();
+    document.body.classList.toggle("pane-detail", S.pane === "detail");
+    renderDetail(true);           /* an explicit pick beats the compose freeze */
+    $("detailPane").scrollTop = 0;
+    return;
+  }
+
+  if (btn.dataset.act) { runAction(btn.dataset.act); return; }
+
+  if (btn.dataset.pedit) { openProjectEditor(btn.dataset.pedit); return; }
+  if (btn.hasAttribute("data-rm")) { btn.parentNode.parentNode.removeChild(btn.parentNode); return; }
+
+  switch (btn.id) {
+    case "newBtn":    openNew(); break;
+    case "ntSave":    submitNew(); break;
+    case "ntCancel":  $("newForm").hidden = true; break;
+    case "backBtn":   S.pane = "list"; render(); break;
+    case "modalOk":
+      if (S.modalCb && S.modalCb($("modalText").value)) closeModal();
+      break;
+    case "modalCancel": closeModal(); break;
+    case "noteSend": {
+      var box = $("noteBox");
+      var text = box.value.trim();
+      if (!text) { toast("nothing to post", true); break; }
+      var key = S.project || (visibleProjects()[0] || {}).key || "";
+      if (!key) { toast("create a project first", true); break; }
+      box.value = "";
+      act("note", {project: key, text: text}).then(poll).catch(fail);
+      break;
+    }
+    case "kSave":   saveKnowledge(); break;
+    case "kReload": loadKnowledge(true); break;
+    case "pNew":    openProjectEditor(null); break;
+    case "pSave":   saveProject(); break;
+    case "pCancel": $("peditWrap").hidden = true; S.pEditKey = null; renderSettings(); break;
+    case "pQaAdd":
+      $("pQa").insertAdjacentHTML("beforeend", vocabQaRow({name: "", tab: "", parked: false}));
+      break;
+    case "pDeployAdd":
+      $("pDeploy").insertAdjacentHTML("beforeend", vocabDeployRow({name: "", tone: "none"}));
+      break;
+  }
+});
+
+/* The reserved kind can never be parked; reflect that as the name is typed. */
+document.addEventListener("input", function(ev){
+  var el = ev.target;
+  if (el.id === "kBox") { S.kDirty = true; $("kState").textContent = "unsaved"; return; }
+  if (el.dataset && el.dataset.f === "name" && el.closest("[data-qarow]")) {
+    var box = el.closest("[data-qarow]").querySelector('[data-f="parked"]');
+    if (el.value.trim() === "verified-myself") { box.checked = false; box.disabled = true; }
+    else box.disabled = false;
+  }
+});
+
+document.addEventListener("change", function(ev){
+  if (ev.target.id === "nt_project") refreshAreaList(ev.target.value);
+});
+
+document.addEventListener("keydown", function(ev){
+  if (ev.key === "Escape") {
+    if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
+    if (!$("modal").hidden) { closeModal(); return; }
+    if (!$("newForm").hidden) { $("newForm").hidden = true; renderDetail(); return; }
+    if (S.editing) { S.editing = null; S.lastDetail = ""; renderDetail(); return; }
+  }
+  /* Send a comment without reaching for the mouse. */
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+    var a = document.activeElement;
+    if (a && a.id === "comment") { runAction("reply"); }
+    else if (a && a.id === "noteBox") { $("noteSend").click(); }
+    else if (a && $("newForm") && !$("newForm").hidden) { submitNew(); }
+  }
+});
+
+/* Blur on a compose surface may end the freeze, so repaint once the user
+   is done typing rather than waiting for the next poll. */
+document.addEventListener("focusout", function(){
+  setTimeout(function(){ if (S.view === "board") renderDetail(); }, 0);
+});
+
+/* ------------------------------------------------------------------ *
+ * Boot
+ * ------------------------------------------------------------------ */
+showView("board");
+/* Deep links. "#MARS-1" opens that ticket, "#discussion" / "#knowledge" /
+   "#settings" open those views. Two reasons this is worth having: a person can send
+   someone a link to one ticket instead of "open the board and look for it", and the
+   board becomes screenshot-able and demo-able at a specific state. Applied after the
+   first load, because a ticket id means nothing until the data has arrived. */
+function applyHash(){
+  var h = (location.hash || "").replace(/^#/, "");
+  if (!h) return;
+  if (h === "discussion" || h === "knowledge" || h === "settings" || h === "board") {
+    S.view = h;
+  } else if (/^[A-Za-z0-9_]+-\d+$/.test(h)) {
+    var t = null, i;
+    for (i = 0; i < S.tickets.length; i++) {
+      if (S.tickets[i].id === h) { t = S.tickets[i]; break; }
+    }
+    if (t) { S.view = "board"; S.sel = t.id; S.project = t.project; S.pane = "detail"; }
+  }
+  render();
+}
+window.addEventListener("hashchange", applyHash);
+
+poll().then(applyHash, applyHash);
+setInterval(poll, POLL_MS);
+
+/* A tab left in the background for hours has a stale board; refresh the
+   moment it comes forward instead of waiting out the poll interval. */
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) poll();
+});
+</script>
+</body>
+</html>

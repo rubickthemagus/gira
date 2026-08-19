@@ -1,0 +1,15 @@
+# Runtime data — never commit
+*.db
+*.db-wal
+*.db-shm
+logs/
+img/
+backups/
+worker.json
+board.json
+__pycache__/
+*.pyc
+.DS_Store
+scripts/private_words.txt
+data/
+worker-state.json
